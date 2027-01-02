@@ -1454,6 +1454,12 @@
           }
           return Promise.all(saves).then(function () {
             if (state.route === 'dashboard' || state.route === 'history') renderCurrentView();
+            if (state.user && (state.user.role === 'PETUGAS' || state.user.role === 'ADMIN' || state.user.role === 'DOKTER')) {
+              loadOperationalAlertsOnline();
+            }
+            if (state.user && state.user.role === 'PETUGAS') {
+              loadPetugasBahimSummaryOnline();
+            }
           });
         }).catch(function () {
           if (!silent) toast('Menampilkan data lokal terakhir (gagal menghubungi server).', 'warn');
@@ -1535,6 +1541,7 @@
         if (state.user && state.user.role === 'PETUGAS_BAHIM') {
           return [
             { id: 'bahim', label: 'Rumah Bahim', icon: 'clipboard', primary: true },
+            { id: 'fleetmap', label: 'Peta GPS & ETA', icon: 'pulse', primary: true },
             { id: 'sync', label: 'Status Perangkat', icon: 'sync', primary: true }
           ];
         }
@@ -1623,6 +1630,11 @@
               }
             }).catch(function () {});
           }
+        }
+        if (route !== 'fleetmap' && typeof gpsRuntime !== 'undefined' && gpsRuntime.leafletMap) {
+          try { gpsRuntime.leafletMap.remove(); } catch (e) {}
+          gpsRuntime.leafletMap = null;
+          gpsRuntime.leafletLayers = null;
         }
       }
 
@@ -1841,6 +1853,55 @@
           '<div class="kpi-card accent-green"><span class="kpi-label">' + ICONS.check + 'Selesai Dirujuk</span><span class="kpi-val">' + done + '</span><span class="kpi-sub">Sudah serah terima</span></div>' +
           '<div class="kpi-card accent-amber"><span class="kpi-label">' + ICONS.sync + 'Belum Tersinkron</span><span class="kpi-val">' + pending + '</span><span class="kpi-sub">Antrean lokal HP</span></div>' +
         '</div>';
+
+        var bahimAlerts = [];
+        var allAlerts = state.operationalAlerts || [];
+        for (var ba = 0; ba < allAlerts.length; ba++) {
+          if (allAlerts[ba].kategori === 'BAHIM_BELUM_KONFIRMASI' || allAlerts[ba].kategori === 'BAHIM_MENUNGGU_BED') {
+            bahimAlerts.push(allAlerts[ba]);
+          }
+        }
+        if (bahimAlerts.length > 0) {
+          html += '<div class="card" style="border-left:4px solid var(--amber);"><div class="card-head"><h3>' + ICONS.alert + 'Peringatan Tindak Lanjut Rumah Bahim (' + bahimAlerts.length + ')</h3><button type="button" class="btn btn-outline btn-sm" data-nav="bahim">Buka Rumah Bahim</button></div><div class="card-body">';
+          for (var bai = 0; bai < bahimAlerts.length; bai++) {
+            var bAl = bahimAlerts[bai];
+            html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid var(--line);">' +
+              '<span><span class="badge badge-' + (bAl.level === 'TINGGI' ? 'red' : 'amber') + '">' + esc(bAl.level) + '</span> <strong>' + esc(bAl.no_rujukan) + '</strong> &mdash; ' + esc(bAl.pesan) + '</span>' +
+              '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                '<button type="button" class="btn btn-outline btn-sm" data-open-detail="' + esc(bAl.rujukan_uuid) + '">Detail</button>' +
+                (bAl.hp_wa ? '<button type="button" class="btn wa-btn btn-sm" style="min-height:28px;" data-wa-dynamic="BAHIM" data-wa-ruj="' + esc(bAl.rujukan_uuid) + '">Hubungi WA Rumah Bahim</button>' : '') +
+              '</div></div>';
+          }
+          html += '</div></div>';
+        }
+
+        if (state.bahimPetugasSummary && state.bahimPetugasSummary.reservations) {
+          var bpSum = state.bahimPetugasSummary.summary || {};
+          var bpList = state.bahimPetugasSummary.reservations.slice(0, 6);
+          html += '<div class="card"><div class="card-head"><h3>' + ICONS.clipboard + 'Status Reservasi Rumah Bahim (Bed Tersedia: ' + (bpSum.tersedia || 0) + ' / ' + (bpSum.total || 0) + ')</h3>' +
+            '<div class="toolbar"><button type="button" class="btn btn-outline btn-sm" data-nav="bahim">Kelola Reservasi</button></div></div><div class="card-body">';
+          if (bpList.length === 0) {
+            html += '<div style="color:var(--muted);font-size:13px;">Belum ada reservasi Rumah Bahim yang diajukan. Ajukan melalui halaman Detail Rujukan atau menu Rumah Bahim.</div>';
+          } else {
+            html += '<div class="table-wrap"><table><thead><tr><th>No. Rujukan</th><th>Status Konfirmasi</th><th>Kamar &amp; Bed</th><th>Konfirmasi / Alternatif</th><th>Aksi</th></tr></thead><tbody>';
+            for (var bi = 0; bi < bpList.length; bi++) {
+              var br = bpList[bi];
+              html += '<tr><td><strong>' + esc(br.no_rujukan) + '</strong><br><span style="font-size:11px;color:var(--muted);">' + esc(br.jumlah_bed || '1') + ' bed • ' + esc(br.jumlah_pendamping || '0') + ' pendamping</span></td>' +
+                '<td><span class="badge badge-' + bahimBadgeColor(br.status_reservasi) + '">' + esc(niceStatus(br.status_reservasi)) + '</span></td>' +
+                '<td>' + esc(br.label_kamar_bed || 'Belum ditetapkan') + '</td>' +
+                '<td style="font-size:12px;">' + esc(br.peninjau_nama ? (br.peninjau_nama + (br.waktu_konfirmasi ? ' • ' + br.waktu_konfirmasi : '')) : 'Menunggu petugas Rumah Bahim') +
+                  (br.alasan_tolak ? '<br><span style="color:var(--red);">Ditolak: ' + esc(br.alasan_tolak) + '</span>' : '') +
+                  (br.catatan_alternatif ? '<br><span style="color:var(--navy);">Alternatif: ' + esc(br.catatan_alternatif) + '</span>' : '') +
+                '</td>' +
+                '<td><div style="display:flex;gap:5px;flex-wrap:wrap;">' +
+                  '<button type="button" class="btn btn-outline btn-sm" data-open-detail="' + esc(br.rujukan_uuid) + '">Detail</button>' +
+                  '<button type="button" class="btn wa-btn btn-sm" data-wa-dynamic="BAHIM" data-wa-ruj="' + esc(br.rujukan_uuid) + '">WA Bahim</button>' +
+                '</div></td></tr>';
+            }
+            html += '</tbody></table></div>';
+          }
+          html += '</div></div>';
+        }
 
         html += '<div class="card"><div class="card-head"><h3>' + ICONS.ship + 'Rujukan Aktif &amp; Terkini</h3>' +
           '<div class="toolbar"><button type="button" class="btn btn-outline btn-sm" data-nav="history">Lihat Semua</button>' +
@@ -3540,12 +3601,20 @@
               if (state.route === 'dashboard') refreshDashboardOnline(true);
               if (state.route === 'detail' && state.selectedReferralId) loadReferralDetail(state.selectedReferralId);
               if (state.route === 'instructions') pullInstructionsOnline(true);
+              if (state.route === 'fleetmap') loadFleetMapView(true);
             }
           }, 1000);
         } else if (state.user && state.user.role === 'PETUGAS') {
           timers.doctorPoll = setInterval(function () {
-            if (state.online) pullInstructionsOnline(true);
-          }, 30000);
+            if (!state.online) return;
+            pullInstructionsOnline(true);
+            if (state.route === 'fleetmap') loadFleetMapView(true);
+          }, 20000);
+        } else if (state.user && state.user.role === 'PETUGAS_BAHIM') {
+          timers.doctorPoll = setInterval(function () {
+            if (!state.online) return;
+            if (state.route === 'fleetmap') loadFleetMapView(true);
+          }, 20000);
         }
       }
 
@@ -3711,6 +3780,15 @@
           var waTaskEl = e.target.closest('[data-wa-task]');
           if (waTaskEl) { openWhatsappFromTask(waTaskEl.getAttribute('data-wa-task')); return; }
 
+          var waDynEl = e.target.closest('[data-wa-dynamic]');
+          if (waDynEl) { openDynamicWhatsappModal(waDynEl.getAttribute('data-wa-dynamic'), waDynEl.getAttribute('data-wa-ruj') || ''); return; }
+
+          var addBahimRujEl = e.target.closest('[data-open-bahim-res]');
+          if (addBahimRujEl) { openBahimReservationModal(addBahimRujEl.getAttribute('data-open-bahim-res') || ''); return; }
+
+          var bahimTabEl = e.target.closest('[data-bahim-tab]');
+          if (bahimTabEl) { state.bahimTab = bahimTabEl.getAttribute('data-bahim-tab') || 'SEMUA'; renderBahimHtml(); return; }
+
           var waSimpleEl = e.target.closest('[data-wa-phone]');
           if (waSimpleEl) {
             openWhatsappClickToChat(
@@ -3745,6 +3823,15 @@
 
           var drvStatEl = e.target.closest('[data-drv-status-save]');
           if (drvStatEl) { handleDriverStatusSave(drvStatEl.getAttribute('data-drv-status-save')); return; }
+
+          var drvStartEl = e.target.closest('[data-drv-start-trip]');
+          if (drvStartEl) { handleDriverStartTrip(drvStartEl.getAttribute('data-drv-start-trip')); return; }
+
+          var drvFinishEl = e.target.closest('[data-drv-finish-trip]');
+          if (drvFinishEl) { handleDriverFinishTrip(drvFinishEl.getAttribute('data-drv-finish-trip')); return; }
+
+          var mapFocusEl = e.target.closest('[data-map-focus]');
+          if (mapFocusEl) { focusFleetMapTarget(mapFocusEl.getAttribute('data-map-focus')); return; }
 
           var gpsStartEl = e.target.closest('[data-gps-start]');
           if (gpsStartEl) { startGpsTracking(gpsStartEl.getAttribute('data-gps-start')); return; }
@@ -3905,18 +3992,150 @@
 
       var gpsRuntime = {
         watchId: null,
+        intervalId: null,
         activeTaskUuid: '',
         activeTaskStatus: '',
+        stateCode: 'GPS_TIDAK_AKTIF',
         stateLabel: 'GPS TIDAK AKTIF',
         lastPoint: null,
         lastSentMs: 0,
+        lastAckMs: 0,
+        pendingCount: 0,
+        lastSyncError: '',
         wakeLock: null,
+        forceRadar: false,
+        leafletCssReady: false,
         leafletMap: null,
+        leafletLayers: null,
+        leafletVehicles: [],
         leafletLoaded: false
       };
 
+      function bahimBadgeColor(st) {
+        if (st === 'CHECK_IN' || st === 'DISETUJUI' || st === 'BED_DISIAPKAN') return 'green';
+        if (st === 'DITOLAK' || st === 'DIBATALKAN') return 'red';
+        if (st === 'CHECK_OUT') return 'navy';
+        if (st === 'DRAFT') return 'gray';
+        return 'amber';
+      }
+
       function niceStatus(s) {
+        var k = String(s || '-').toUpperCase();
+        var map = {
+          DRAFT: 'Draft',
+          DIAJUKAN: 'Menunggu Konfirmasi Rumah Bahim',
+          MENUNGGU_KONFIRMASI: 'Menunggu Konfirmasi Rumah Bahim',
+          DISETUJUI: 'Disetujui',
+          DITOLAK: 'Ditolak',
+          MENUNGGU_KETERSEDIAAN_BED: 'Menunggu Ketersediaan Bed',
+          BED_DISIAPKAN: 'Bed Disiapkan',
+          CHECK_IN: 'Pasien Check-in',
+          CHECK_OUT: 'Pasien Check-out',
+          DIBATALKAN: 'Dibatalkan',
+          TERSEDIA: 'Tersedia',
+          DIPESAN: 'Dipesan',
+          DITEMPATI: 'Sedang Digunakan',
+          TIDAK_TERPAKAI: 'Tidak Dapat Digunakan'
+        };
+        if (map[k]) return map[k];
         return String(s || '-').replace(/_/g, ' ');
+      }
+
+      function formatRuteLabel(r) {
+        var v = String(r || '').trim();
+        if (!v) return '';
+        if (v === 'MAYAU_TERNATE') return 'Mayau → Ternate';
+        if (v === 'TERNATE_MAYAU') return 'Ternate → Mayau';
+        return v;
+      }
+
+      function splitDateAndTime(raw) {
+        var s = String(raw || '').trim();
+        if (!s || s === '-') return { date: '', time: '' };
+        var clean = s.replace('T', ' ');
+        var parts = clean.split(' ');
+        var datePart = parts[0] || '';
+        var timePart = parts[1] ? parts[1].substring(0, 5) + ' WIT' : '';
+        return { date: datePart, time: timePart };
+      }
+
+      function buildDynamicWaMessage(kind, dispatchData, recipientInfo) {
+        var ruj = (dispatchData && dispatchData.rujukan) || {};
+        var bh = (dispatchData && dispatchData.bahim_request) || {};
+        var lines = [];
+        var noRuj = String(ruj.no_rujukan || '').trim();
+        var tglRuj = splitDateAndTime(ruj.tgl_jam_rujukan).date;
+        var brkt = String(ruj.waktu_keberangkatan || '').trim();
+        var est = String(ruj.estimasi_tiba || '').trim();
+        var rute = formatRuteLabel((recipientInfo && recipientInfo.rute_atau_pelabuhan) || ruj.rute_perjalanan || '');
+        var jemput = String((recipientInfo && recipientInfo.rute_atau_pelabuhan) || ruj.pelabuhan_jemput || '').trim();
+        var tujuan = String((recipientInfo && recipientInfo.tujuan_pengantaran) || ruj.tujuan_antar_psc || ruj.faskes_tujuan || '').trim();
+
+        if (kind === 'LAUT') {
+          lines.push('🚨 PEMBERITAHUAN RENCANA RUJUKAN – SIPERLA');
+          lines.push('');
+          lines.push('Yth. Driver Ambulans Laut,');
+          lines.push('');
+          lines.push('Kami informasikan bahwa terdapat rencana rujukan pasien dari BLUD Puskesmas Mayau.');
+          lines.push('');
+          if (noRuj) lines.push('📋 Nomor Rujukan: ' + noRuj);
+          if (tglRuj) lines.push('📅 Tanggal: ' + tglRuj);
+          if (brkt) lines.push('⏰ Perkiraan Keberangkatan: ' + brkt + (brkt.indexOf('WIT') === -1 ? ' WIT' : ''));
+          if (rute) lines.push('📍 Rute: ' + rute);
+          lines.push('');
+          lines.push('Mohon bersiap dan melakukan konfirmasi tugas melalui aplikasi SIPERLA.');
+          lines.push('');
+          lines.push('Silakan buka aplikasi untuk melihat detail penugasan.');
+          lines.push('');
+          lines.push('Terima kasih.');
+          return lines.join('\n');
+        }
+
+        if (kind === 'PSC') {
+          lines.push('🚑 PEMBERITAHUAN RENCANA PENJEMPUTAN – SIPERLA');
+          lines.push('');
+          lines.push('Yth. Driver Ambulans PSC,');
+          lines.push('');
+          lines.push('Kami informasikan bahwa terdapat rencana penjemputan pasien rujukan dari pelabuhan.');
+          lines.push('');
+          if (noRuj) lines.push('📋 Nomor Rujukan: ' + noRuj);
+          if (tglRuj) lines.push('📅 Tanggal: ' + tglRuj);
+          if (est) lines.push('⏰ Perkiraan Kedatangan Kapal: ' + est + (est.indexOf('WIT') === -1 ? ' WIT' : ''));
+          if (jemput) lines.push('📍 Lokasi Penjemputan: ' + jemput);
+          if (tujuan) lines.push('🏥 Tujuan: ' + tujuan);
+          lines.push('');
+          lines.push('Mohon bersiap dan melakukan konfirmasi tugas melalui aplikasi SIPERLA.');
+          lines.push('');
+          lines.push('Terima kasih.');
+          return lines.join('\n');
+        }
+
+        // Default: Petugas Rumah Bahim
+        var dtSource = bh.waktu_perkiraan_datang || est || '';
+        var bhDt = splitDateAndTime(dtSource);
+        var bhDate = bh.tgl_rencana_masuk || bhDt.date || tglRuj;
+        var bhTime = bhDt.time || '';
+        var bhBed = String(bh.jumlah_bed || '').trim();
+        var bhPend = String(bh.jumlah_pendamping || '').trim();
+
+        lines.push('🏠 PEMBERITAHUAN AWAL RENCANA RUJUKAN – SIPERLA');
+        lines.push('');
+        lines.push('Yth. Petugas Rumah Bahim,');
+        lines.push('');
+        lines.push('Kami informasikan bahwa terdapat rencana rujukan pasien dari BLUD Puskesmas Mayau yang diperkirakan membutuhkan fasilitas Rumah Bahim.');
+        lines.push('');
+        if (noRuj) lines.push('📋 Nomor Rujukan: ' + noRuj);
+        if (bhDate) lines.push('📅 Tanggal Kedatangan: ' + bhDate);
+        if (bhTime) lines.push('⏰ Perkiraan Waktu: ' + bhTime);
+        if (bhBed) lines.push('🛏️ Kebutuhan Tempat Tidur: ' + bhBed + ' bed');
+        if (bhPend && bhPend !== '0') lines.push('👥 Jumlah Pendamping: ' + bhPend + ' orang');
+        lines.push('');
+        lines.push('Mohon diperiksa ketersediaan tempat tidur.');
+        lines.push('');
+        lines.push('Selanjutnya, petugas rujukan akan mengajukan reservasi resmi melalui aplikasi SIPERLA untuk mendapatkan konfirmasi dari Petugas Rumah Bahim.');
+        lines.push('');
+        lines.push('Terima kasih atas koordinasinya.');
+        return lines.join('\n');
       }
 
       function normalizeWa(raw) {
@@ -3935,12 +4154,12 @@
       function openWhatsappClickToChat(hp, nama, msg, jenis, rujUuid, noRuj, tugasUuid) {
         var norm = normalizeWa(hp);
         if (!norm) {
-          toast('Nomor WhatsApp tujuan belum diisi pada profil akun.', 'error');
+          toast('Nomor WhatsApp tujuan belum diisi. Silakan lengkapi nomor HP/WA pada menu Kelola Akun.', 'error');
           return;
         }
         var url = 'https://wa.me/' + norm + '?text=' + encodeURIComponent(msg);
         window.open(url, '_blank', 'noopener,noreferrer');
-        toast('WhatsApp dibuka. Petugas wajib menekan tombol Kirim secara manual (status dicatat: WHATSAPP_DIBUKA).', '');
+        toast('WhatsApp dibuka (status dicatat: WHATSAPP_DIBUKA). Silakan periksa pesan dan tekan Kirim secara manual.', '');
         if (state.online && state.token) {
           callApi('logWhatsappNotification', {
             notif_uuid: uuidv4(),
@@ -3955,6 +4174,97 @@
         }
       }
 
+      function openDynamicWhatsappModal(kind, rujUuid) {
+        if (!state.online) {
+          toast('Memerlukan koneksi online untuk mengambil data rujukan & nomor WhatsApp terbaru dari database.', 'error');
+          return;
+        }
+        if (!rujUuid) {
+          toast('Nomor rujukan tidak valid.', 'error');
+          return;
+        }
+        callApi('getWhatsappDispatchData', { rujukan_uuid: rujUuid }).then(function (res) {
+          if (!res || !res.ok) {
+            toast((res && res.message) || 'Gagal mengambil data rujukan dari server.', 'error');
+            return;
+          }
+          var recipients = [];
+          var labelRole = '';
+          var jenisLog = 'WA_REMINDER';
+          if (kind === 'LAUT') {
+            labelRole = 'Driver Ambulans Laut';
+            jenisLog = 'WA_LAUT';
+            recipients = (res.driver_laut_assigned && res.driver_laut_assigned.length > 0)
+              ? res.driver_laut_assigned
+              : (res.driver_laut_options || []);
+          } else if (kind === 'PSC') {
+            labelRole = 'Driver Ambulans PSC';
+            jenisLog = 'WA_PSC';
+            recipients = (res.driver_psc_assigned && res.driver_psc_assigned.length > 0)
+              ? res.driver_psc_assigned
+              : (res.driver_psc_options || []);
+          } else {
+            labelRole = 'Petugas Rumah Bahim';
+            jenisLog = 'WA_BAHIM';
+            recipients = res.petugas_bahim_options || [];
+          }
+
+          if (recipients.length === 0) {
+            toast('Belum ada akun ' + labelRole + ' aktif. Tambahkan melalui menu Kelola Akun Admin.', 'warn');
+            return;
+          }
+
+          var validRec = [];
+          for (var vi = 0; vi < recipients.length; vi++) {
+            if (normalizeWa(recipients[vi].hp_wa)) validRec.push(recipients[vi]);
+          }
+          if (validRec.length === 0) {
+            toast('Nomor WhatsApp ' + labelRole + ' belum diisi. Lengkapi terlebih dahulu di menu Kelola Akun Admin.', 'error');
+            return;
+          }
+
+          // Jika hanya 1 penerima valid -> langsung preview/buka WhatsApp dengan pesan dinamis
+          if (validRec.length === 1) {
+            var r0 = validRec[0];
+            var msg0 = buildDynamicWaMessage(kind, res, r0);
+            openWhatsappClickToChat(r0.hp_wa, r0.nama, msg0, jenisLog, res.rujukan.rujukan_uuid, res.rujukan.no_rujukan, r0.tugas_uuid || '');
+            return;
+          }
+
+          var opts = '';
+          for (var i = 0; i < validRec.length; i++) {
+            var rc = validRec[i];
+            opts += '<option value="' + i + '">' + esc(rc.nama + ' — ' + rc.hp_wa + (rc.status_kesiapan ? ' [' + rc.status_kesiapan + ']' : '')) + '</option>';
+          }
+          var body = '<div class="form-grid">' +
+            '<div style="font-size:12px;color:var(--muted);">Data pesan diambil otomatis dari Google Sheets untuk rujukan <strong>' + esc(res.rujukan.no_rujukan) + '</strong> (tanpa NIK/diagnosis).</div>' +
+            '<div class="field"><label>Pilih ' + esc(labelRole) + '</label><select id="waPickIdx">' + opts + '</select></div>' +
+            '<div class="field"><label>Pratinjau Pesan WhatsApp</label><textarea id="waPreviewTxt" readonly style="min-height:170px;background:#F8FAFC;font-size:12px;"></textarea></div>' +
+            '<div style="font-size:11px;color:var(--amber);">Catatan: Klik tombol di bawah hanya membuka WhatsApp (status: <strong>WHATSAPP_DIBUKA</strong>). Tekan Kirim secara manual di WhatsApp.</div>' +
+          '</div>';
+          var foot = '<button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>' +
+            '<button type="button" id="btnSendDynWa" class="btn wa-btn">Buka WhatsApp</button>';
+          openModal('Kirim WhatsApp ' + labelRole, body, foot, false);
+
+          function syncPreview() {
+            var idx = parseInt(document.getElementById('waPickIdx').value, 10) || 0;
+            var picked = validRec[idx] || validRec[0];
+            document.getElementById('waPreviewTxt').value = buildDynamicWaMessage(kind, res, picked);
+          }
+          syncPreview();
+          document.getElementById('waPickIdx').addEventListener('change', syncPreview);
+          document.getElementById('btnSendDynWa').addEventListener('click', function () {
+            var idx = parseInt(document.getElementById('waPickIdx').value, 10) || 0;
+            var picked = validRec[idx] || validRec[0];
+            var finalMsg = document.getElementById('waPreviewTxt').value;
+            closeModal();
+            openWhatsappClickToChat(picked.hp_wa, picked.nama, finalMsg, jenisLog, res.rujukan.rujukan_uuid, res.rujukan.no_rujukan, picked.tugas_uuid || '');
+          });
+        }).catch(function (err) {
+          toast('Gagal menyiapkan pesan WhatsApp: ' + err.message, 'error');
+        });
+      }
+
       function openWhatsappFromTask(tugasUuid) {
         var list = state.currentAssignments || [];
         var t = null;
@@ -3962,26 +4272,15 @@
           if (list[i].tugas_uuid === tugasUuid) { t = list[i]; break; }
         }
         if (!t) { toast('Data penugasan tidak ditemukan.', 'error'); return; }
-        var link = getAppLinkForWa();
-        var msg = '';
-        if (t.jenis_ambulans === 'LAUT') {
-          msg = 'Yth. Driver Ambulans Laut,\n\n' +
-            'Anda mendapatkan penugasan rujukan pasien melalui SIPERLA.\n\n' +
-            'Nomor Rujukan: ' + t.no_rujukan + '\n' +
-            'Rute: ' + t.rute_atau_pelabuhan + '\n' +
-            'Waktu Penugasan: ' + t.waktu_penugasan + '\n\n' +
-            'Silakan buka aplikasi SIPERLA untuk melihat detail tugas dan melakukan konfirmasi penerimaan tugas.\n\n' +
-            'Tautan SIPERLA:\n' + link + '\n\nTerima kasih.';
-        } else {
-          msg = 'Yth. Driver Ambulans PSC,\n\n' +
-            'Anda mendapatkan penugasan penjemputan pasien melalui SIPERLA.\n\n' +
-            'Nomor Rujukan: ' + t.no_rujukan + '\n' +
-            'Lokasi Penjemputan: ' + t.rute_atau_pelabuhan + '\n' +
-            'Tujuan: ' + t.tujuan_pengantaran + '\n' +
-            'Waktu Penugasan: ' + t.waktu_penugasan + '\n\n' +
-            'Silakan buka aplikasi SIPERLA untuk melihat detail tugas dan melakukan konfirmasi penerimaan tugas.\n\n' +
-            'Tautan SIPERLA:\n' + link + '\n\nTerima kasih.';
+        if (state.online && t.rujukan_uuid) {
+          openDynamicWhatsappModal(t.jenis_ambulans === 'LAUT' ? 'LAUT' : 'PSC', t.rujukan_uuid);
+          return;
         }
+        var link = getAppLinkForWa();
+        var msg = buildDynamicWaMessage(t.jenis_ambulans === 'LAUT' ? 'LAUT' : 'PSC', {
+          rujukan: { no_rujukan: t.no_rujukan, tgl_jam_rujukan: t.waktu_penugasan, rute_perjalanan: t.rute_atau_pelabuhan, pelabuhan_jemput: t.rute_atau_pelabuhan, tujuan_antar_psc: t.tujuan_pengantaran }
+        }, t);
+        if (link) msg += '\n\n' + link;
         openWhatsappClickToChat(
           t.driver_hp_wa,
           t.driver_nama,
@@ -4106,23 +4405,73 @@
         });
       }
 
-      /* ---------- PANEL DETAIL v2.0 (PENUGASAN, WA, SERAH TERIMA, KONDISI, PDF) ---------- */
+      /* ---------- PANEL DETAIL v2.0 (WA AWAL 3-TOMBOL, STATUS RUMAH BAHIM, PENUGASAN, KONDISI, PDF) ---------- */
       function loadReferralV2Panels(rujUuid) {
         var host = document.getElementById('v2DetailPanels');
         if (!host || !state.online) return;
-        host.innerHTML = '<div class="card"><div class="card-body" style="color:var(--muted);">Memuat penugasan ambulans, kondisi laut &amp; dokumen PDF...</div></div>';
+        host.innerHTML = '<div class="card"><div class="card-body" style="color:var(--muted);">Memuat pemberitahuan WhatsApp, status Rumah Bahim, penugasan ambulans, kondisi laut &amp; dokumen PDF...</div></div>';
         Promise.all([
           callApi('getReferralAssignments', { rujukan_uuid: rujUuid }),
           callApi('getTripConditions', { rujukan_uuid: rujUuid }),
-          callApi('listReferralDocuments', { rujukan_uuid: rujUuid })
+          callApi('listReferralDocuments', { rujukan_uuid: rujUuid }),
+          callApi('getBahimReservations', { rujukan_uuid: rujUuid })
         ]).then(function (res) {
           var assignments = (res[0] && res[0].ok) ? (res[0].assignments || []) : [];
           var conditions = (res[1] && res[1].ok) ? (res[1].conditions || []) : [];
           var docs = (res[2] && res[2].ok) ? (res[2].documents || []) : [];
+          var bahimList = (res[3] && res[3].ok) ? (res[3].reservations || []) : [];
           state.currentAssignments = assignments;
 
           var canAssign = state.user.role === 'ADMIN' || state.user.role === 'PETUGAS';
-          var html = '<div class="card"><div class="card-head"><h3>' + ICONS.ship + 'Penugasan Ambulans Laut &amp; PSC + WhatsApp</h3>' +
+          var canReserveBahim = state.user.role === 'ADMIN' || state.user.role === 'PETUGAS' || state.user.role === 'PETUGAS_BAHIM';
+          var html = '';
+
+          // Tahap 1: Pemberitahuan Awal WhatsApp (3 Tombol Dinamis)
+          html += '<div class="card" style="border-left:4px solid #0D7A5F;"><div class="card-head"><h3>' + ICONS.message + 'Pemberitahuan Awal WhatsApp (Tahap 1)</h3></div><div class="card-body">' +
+            '<p style="font-size:12px;color:var(--muted);margin-top:0;">Pesan otomatis diambil dari database SIPERLA (tanpa NIK/diagnosis). WhatsApp hanya untuk <strong>pemberitahuan awal</strong> &mdash; bukan persetujuan reservasi Rumah Bahim. Tekan <strong>Kirim</strong> secara manual di WhatsApp.</p>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+              '<button type="button" class="btn wa-btn btn-sm" data-wa-dynamic="LAUT" data-wa-ruj="' + esc(rujUuid) + '">Kirim WhatsApp Driver Ambulans Laut</button>' +
+              '<button type="button" class="btn wa-btn btn-sm" data-wa-dynamic="PSC" data-wa-ruj="' + esc(rujUuid) + '">Kirim WhatsApp Driver Ambulans PSC</button>' +
+              '<button type="button" class="btn wa-btn btn-sm" data-wa-dynamic="BAHIM" data-wa-ruj="' + esc(rujUuid) + '">Kirim WhatsApp Petugas Rumah Bahim</button>' +
+            '</div>' +
+          '</div></div>';
+
+          // Tahap 2: STATUS RESERVASI RUMAH BAHIM (terintegrasi 1 nomor rujukan)
+          html += '<div class="card"><div class="card-head"><h3>' + ICONS.clipboard + 'STATUS RESERVASI RUMAH BAHIM</h3>' +
+            '<div class="toolbar">' +
+              (canReserveBahim ? '<button type="button" class="btn btn-primary btn-sm" data-open-bahim-res="' + esc(rujUuid) + '">' + ICONS.plus + 'Ajukan Reservasi</button>' : '') +
+              '<button type="button" class="btn wa-btn btn-sm" data-wa-dynamic="BAHIM" data-wa-ruj="' + esc(rujUuid) + '">WA Rumah Bahim</button>' +
+            '</div></div><div class="card-body">';
+          if (bahimList.length === 0) {
+            html += '<div style="color:var(--muted);font-size:13px;">Belum ada pengajuan reservasi resmi Rumah Bahim untuk nomor rujukan ini. Gunakan tombol <strong>Ajukan Reservasi</strong> setelah pemberitahuan awal WhatsApp.</div>';
+          } else {
+            for (var bi = 0; bi < bahimList.length; bi++) {
+              var bv = bahimList[bi];
+              html += '<div style="border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:8px;">' +
+                '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;">' +
+                  '<strong>Reservasi ' + esc(bv.no_rujukan) + ' &bull; ' + esc(bv.jumlah_bed || '1') + ' Bed, ' + esc(bv.jumlah_pendamping || '0') + ' Pendamping</strong>' +
+                  '<span class="badge badge-' + bahimBadgeColor(bv.status_reservasi) + '">' + esc(niceStatus(bv.status_reservasi)) + '</span>' +
+                '</div>' +
+                '<div class="ref-meta" style="margin-top:6px;">' +
+                  'Perkiraan Datang: <strong>' + esc(bv.waktu_perkiraan_datang || bv.tgl_rencana_masuk || '-') + '</strong> &bull; Rencana Keluar: <strong>' + esc(bv.tgl_rencana_keluar || '-') + '</strong>' +
+                '</div>' +
+                '<div class="ref-meta">' +
+                  'Waktu Pengajuan: ' + esc(bv.waktu_diajukan || bv.created_at || '-') +
+                  ' &bull; Waktu Konfirmasi: ' + esc(bv.waktu_konfirmasi || 'Belum dikonfirmasi') +
+                  ' &bull; Pengonfirmasi: ' + esc(bv.peninjau_nama || '-') +
+                '</div>' +
+                '<div class="ref-meta">Kamar &amp; Bed Disiapkan: <strong>' + esc(bv.label_kamar_bed || 'Menunggu pemeriksaan petugas Rumah Bahim') + '</strong></div>' +
+                (bv.kebutuhan_fasilitas ? '<div class="ref-meta">Kebutuhan Fasilitas: ' + esc(bv.kebutuhan_fasilitas) + '</div>' : '') +
+                (bv.catatan ? '<div class="ref-meta">Catatan Tambahan: ' + esc(bv.catatan) + '</div>' : '') +
+                (bv.alasan_tolak ? '<div style="color:var(--red);font-size:12px;margin-top:4px;"><strong>Alasan Penolakan:</strong> ' + esc(bv.alasan_tolak) + '</div>' : '') +
+                (bv.catatan_alternatif ? '<div style="color:var(--navy);font-size:12px;margin-top:4px;"><strong>Catatan Alternatif:</strong> ' + esc(bv.catatan_alternatif) + '</div>' : '') +
+                (bv.waktu_checkin || bv.waktu_checkout ? '<div class="ref-meta" style="margin-top:4px;">Check-in: ' + esc(bv.waktu_checkin || '-') + ' &bull; Check-out: ' + esc(bv.waktu_checkout || '-') + '</div>' : '') +
+              '</div>';
+            }
+          }
+          html += '</div></div>';
+
+          html += '<div class="card"><div class="card-head"><h3>' + ICONS.ship + 'Penugasan Ambulans Laut &amp; PSC + WhatsApp</h3>' +
             (canAssign ? '<div class="toolbar">' +
               '<button type="button" class="btn btn-navy btn-sm" data-assign-amb="' + esc(rujUuid) + '" data-amb-type="LAUT">Tugaskan Driver Laut</button>' +
               '<button type="button" class="btn btn-primary btn-sm" data-assign-amb="' + esc(rujUuid) + '" data-amb-type="PSC">Tugaskan Driver PSC</button>' +
@@ -4420,12 +4769,22 @@
         });
       }
 
+      function gpsStateBadgeHtml(code, labelOverride) {
+        var lbl = labelOverride || String(code || 'GPS_TIDAK_AKTIF').replace(/_/g, ' ');
+        var cls = 'badge-gray';
+        if (code === 'GPS_AKTIF') cls = 'badge-green';
+        else if (code === 'GPS_AKTIF_MENUNGGU_SINKRON' || code === 'LOKASI_TERAKHIR') cls = 'badge-amber';
+        else if (code === 'GPS_TERPUTUS') cls = 'badge-red';
+        return '<span class="badge ' + cls + '">' + esc(lbl) + '</span>';
+      }
+
       function renderDriverView() {
         var container = document.getElementById('viewContainer');
         var isLaut = state.user.role === 'DRIVER_LAUT';
         var statuses = isLaut ? LAUT_STATUS_LIST : PSC_STATUS_LIST;
         var tasks = state.driverTasks || [];
-        var gpsCls = gpsRuntime.watchId !== null ? 'badge-green' : 'badge-gray';
+        var gpsActiveNow = gpsRuntime.watchId !== null;
+        var gpsBadge = gpsStateBadgeHtml(gpsRuntime.stateCode, gpsRuntime.stateLabel);
 
         var html = '<div class="page-header"><div><h2>' + (isLaut ? 'Tugas Driver Ambulans Laut' : 'Tugas Driver Ambulans PSC') + '</h2>' +
           '<p>' + esc(state.user.nama_lengkap) + (state.user.identitas_kendaraan ? ' • ' + esc(state.user.identitas_kendaraan) : '') + '</p></div>' +
@@ -4439,18 +4798,24 @@
             '<button type="button" class="btn btn-outline btn-sm" data-action="refresh-driver-tasks">' + ICONS.sync + 'Perbarui</button>' +
           '</div></div>';
 
-        // Panel Status GPS Global Driver
+        // Panel Status GPS Global Driver (status jujur terverifikasi server)
         html += '<div class="card"><div class="card-body"><div class="gps-box">' +
           '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
-            '<div><strong>Status GPS Perangkat: </strong><span class="badge ' + gpsCls + '">' + esc(gpsRuntime.stateLabel) + '</span></div>' +
+            '<div><strong>Status GPS Perangkat: </strong>' + gpsBadge +
+              (gpsRuntime.pendingCount > 0 ? ' <span class="badge badge-amber">' + gpsRuntime.pendingCount + ' titik menunggu kirim</span>' : '') +
+            '</div>' +
             '<div class="toolbar">' +
               '<button type="button" class="btn btn-outline btn-sm" data-action="toggle-wakelock">' + (gpsRuntime.wakeLock ? 'Matikan Jaga Layar' : 'Jaga Layar Menyala') + '</button>' +
               '<button type="button" class="btn btn-outline btn-sm" data-action="sync-gps-now">Kirim GPS Antre</button>' +
-              (gpsRuntime.watchId !== null ? '<button type="button" class="btn btn-danger btn-sm" data-gps-stop="1">Akhiri Pelacakan GPS</button>' : '') +
+              (gpsActiveNow ? '<button type="button" class="btn btn-danger btn-sm" data-gps-stop="1">Stop GPS Sementara</button>' : '') +
             '</div>' +
           '</div>' +
-          (gpsRuntime.lastPoint ? '<div class="ref-meta" style="margin-top:6px;">Koordinat terakhir: <strong>' + gpsRuntime.lastPoint.latitude.toFixed(5) + ', ' + gpsRuntime.lastPoint.longitude.toFixed(5) + '</strong> &bull; Akurasi ±' + Math.round(gpsRuntime.lastPoint.accuracy_m || 0) + ' m &bull; ' + esc(gpsRuntime.lastPoint.recorded_at) + ' WIT</div>' : '') +
-          '<div style="font-size:11.5px;color:var(--muted);margin-top:6px;">Catatan: GPS browser HP Android dapat dijeda oleh sistem apabila layar terkunci atau aplikasi pindah ke latar belakang.</div>' +
+          (gpsRuntime.lastPoint
+            ? '<div class="ref-meta" style="margin-top:6px;">Lokasi terakhir dibaca HP: <strong>' + gpsRuntime.lastPoint.latitude.toFixed(5) + ', ' + gpsRuntime.lastPoint.longitude.toFixed(5) + '</strong> &bull; Akurasi ±' + Math.round(gpsRuntime.lastPoint.accuracy_m || 0) + ' m &bull; ' + esc(gpsRuntime.lastPoint.recorded_at) + ' WIT' +
+              (gpsRuntime.lastAckMs ? ' &bull; <strong>Diterima server: ' + esc(new Date(gpsRuntime.lastAckMs).toTimeString().substring(0, 8)) + '</strong>' : ' &bull; <strong>Belum terkonfirmasi server</strong>') + '</div>'
+            : '<div class="ref-meta" style="margin-top:6px;">GPS otomatis aktif saat Anda menekan <strong>MULAI PERJALANAN</strong> pada tugas yang sudah diterima.</div>') +
+          (gpsRuntime.lastSyncError ? '<div style="font-size:12px;color:var(--red);margin-top:6px;"><strong>Kendala kirim GPS:</strong> ' + esc(gpsRuntime.lastSyncError) + '</div>' : '') +
+          '<div style="font-size:11.5px;color:var(--muted);margin-top:6px;">Catatan Android: Browser Chrome &amp; Service Worker dapat menjeda GPS apabila layar terkunci atau aplikasi dipindah ke latar belakang. Gunakan tombol <strong>Jaga Layar Menyala</strong> selama perjalanan aktif.</div>' +
         '</div></div></div>';
 
         if (tasks.length === 0) {
@@ -4462,6 +4827,11 @@
             for (var s = 0; s < statuses.length; s++) {
               stOpts += '<option value="' + statuses[s] + '"' + (t.status_perjalanan === statuses[s] ? ' selected' : '') + '>' + (s + 1) + '. ' + niceStatus(statuses[s]) + '</option>';
             }
+            var isThisTracking = gpsRuntime.activeTaskUuid === t.tugas_uuid && gpsActiveNow;
+            var isTripStarted = isLaut
+              ? ['DALAM_PERJALANAN_LAUT', 'TIBA_DI_LOKASI_TUJUAN', 'MENYERAHKAN_PASIEN'].indexOf(t.status_perjalanan) !== -1
+              : ['MENUJU_PELABUHAN', 'TIBA_DI_PELABUHAN', 'PASIEN_SUDAH_DIJEMPUT', 'DALAM_PERJALANAN_KE_TUJUAN', 'TIBA_DI_TUJUAN', 'SERAH_TERIMA_PASIEN'].indexOf(t.status_perjalanan) !== -1;
+
             html += '<div class="card"><div class="card-body">' +
               '<div class="ref-top"><div><h4 class="ref-name">' + esc(t.no_rujukan) + '</h4>' +
               '<div class="ref-meta">' + esc(t.rute_atau_pelabuhan) + ' &rarr; ' + esc(t.tujuan_pengantaran) + (t.nama_kapal ? ' &bull; ' + esc(t.nama_kapal) : '') + '</div></div>' +
@@ -4473,12 +4843,15 @@
               html += '<button type="button" class="btn btn-primary btn-lg" data-drv-respond="' + esc(t.tugas_uuid) + '" data-decision="DITERIMA">Terima Tugas</button>' +
                 '<button type="button" class="btn btn-danger" data-drv-respond="' + esc(t.tugas_uuid) + '" data-decision="DITOLAK">Tolak Tugas</button>';
             } else if (t.status_tugas === 'DITERIMA' && t.status_perjalanan !== 'SELESAI') {
-              html += '<select id="selSt_' + esc(t.tugas_uuid) + '" style="min-height:44px;padding:8px;border:1.5px solid var(--line-strong);border-radius:8px;flex:1;min-width:200px;">' + stOpts + '</select>' +
-                '<button type="button" class="btn btn-navy" data-drv-status-save="' + esc(t.tugas_uuid) + '">Update Status</button>' +
-                (gpsRuntime.activeTaskUuid === t.tugas_uuid && gpsRuntime.watchId !== null
-                  ? '<button type="button" class="btn btn-danger" data-gps-stop="1">Stop GPS</button>'
-                  : '<button type="button" class="btn btn-primary" data-gps-start="' + esc(t.tugas_uuid) + '">Mulai Pelacakan GPS</button>') +
-                (isLaut ? '<button type="button" class="btn btn-outline" data-add-cond="' + esc(t.rujukan_uuid) + '" data-cond-task="' + esc(t.tugas_uuid) + '">Kondisi Laut</button>' : '');
+              if (!isTripStarted || !isThisTracking) {
+                html += '<button type="button" class="btn btn-primary btn-lg" data-drv-start-trip="' + esc(t.tugas_uuid) + '">' + (isTripStarted ? 'LANJUTKAN PERJALANAN (GPS)' : 'MULAI PERJALANAN') + '</button>';
+              }
+              html += '<button type="button" class="btn btn-danger" data-drv-finish-trip="' + esc(t.tugas_uuid) + '">SELESAIKAN PERJALANAN</button>' +
+                (isLaut ? '<button type="button" class="btn btn-outline" data-add-cond="' + esc(t.rujukan_uuid) + '" data-cond-task="' + esc(t.tugas_uuid) + '">Kondisi Laut</button>' : '') +
+                '<div style="display:flex;gap:8px;flex-wrap:wrap;width:100%;margin-top:6px;">' +
+                  '<select id="selSt_' + esc(t.tugas_uuid) + '" style="min-height:44px;padding:8px;border:1.5px solid var(--line-strong);border-radius:8px;flex:1;min-width:200px;">' + stOpts + '</select>' +
+                  '<button type="button" class="btn btn-navy" data-drv-status-save="' + esc(t.tugas_uuid) + '">Update Status</button>' +
+                '</div>';
             }
             html += '</div></div></div>';
           }
@@ -4514,8 +4887,55 @@
           return;
         }
         enqueueSync('respondAmbulanceTask', 'Terima tugas ambulans', { tugas_uuid: tugasUuid, decision: 'DITERIMA', device_timestamp: nowWitString() }, uuidv4()).then(function () {
-          toast('Tugas diterima. Anda dapat memulai pelacakan GPS saat berangkat.', '');
+          toast('Tugas diterima. Tekan MULAI PERJALANAN untuk memulai & mengaktifkan GPS otomatis.', '');
           setTimeout(loadDriverDashboardView, 600);
+        });
+      }
+
+      function handleDriverStartTrip(tugasUuid) {
+        var isLaut = state.user.role === 'DRIVER_LAUT';
+        var targetStatus = isLaut ? 'DALAM_PERJALANAN_LAUT' : 'MENUJU_PELABUHAN';
+        for (var i = 0; i < state.driverTasks.length; i++) {
+          if (state.driverTasks[i].tugas_uuid === tugasUuid) {
+            state.driverTasks[i].status_perjalanan = targetStatus;
+            break;
+          }
+        }
+        enqueueSync('updateAmbulanceStatus', 'Mulai perjalanan: ' + niceStatus(targetStatus), {
+          tugas_uuid: tugasUuid,
+          status_perjalanan: targetStatus,
+          catatan: 'Perjalanan dimulai (GPS otomatis)',
+          device_timestamp: nowWitString()
+        }, uuidv4()).then(function () {
+          toast('Perjalanan dimulai! Mengaktifkan GPS otomatis dari HP Anda...', '');
+          startGpsTracking(tugasUuid);
+          setTimeout(loadDriverDashboardView, 900);
+        });
+      }
+
+      function handleDriverFinishTrip(tugasUuid) {
+        openModal('Selesaikan Perjalanan',
+          '<div style="font-size:13px;color:var(--muted);">Menyelesaikan perjalanan akan <strong>menghentikan pelacakan GPS</strong> dan menyimpan seluruh riwayat posisi di database SIPERLA. Lanjutkan?</div>',
+          '<button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>' +
+          '<button type="button" id="btnConfirmFinishTrip" class="btn btn-danger">Ya, Selesaikan Perjalanan</button>', false);
+        document.getElementById('btnConfirmFinishTrip').addEventListener('click', function () {
+          closeModal();
+          stopGpsTracking();
+          for (var i = 0; i < state.driverTasks.length; i++) {
+            if (state.driverTasks[i].tugas_uuid === tugasUuid) {
+              state.driverTasks[i].status_perjalanan = 'SELESAI';
+              break;
+            }
+          }
+          enqueueSync('updateAmbulanceStatus', 'Selesaikan perjalanan', {
+            tugas_uuid: tugasUuid,
+            status_perjalanan: 'SELESAI',
+            catatan: 'Perjalanan selesai, GPS dihentikan',
+            device_timestamp: nowWitString()
+          }, uuidv4()).then(function () {
+            toast('Perjalanan selesai. Pelacakan GPS dihentikan dan riwayat tetap tersimpan.', '');
+            setTimeout(loadDriverDashboardView, 800);
+          });
         });
       }
 
@@ -4523,83 +4943,195 @@
         var sel = document.getElementById('selSt_' + tugasUuid);
         if (!sel) return;
         var st = sel.value;
+        if (st === 'SELESAI') {
+          handleDriverFinishTrip(tugasUuid);
+          return;
+        }
         enqueueSync('updateAmbulanceStatus', 'Status perjalanan: ' + niceStatus(st), { tugas_uuid: tugasUuid, status_perjalanan: st, device_timestamp: nowWitString() }, uuidv4()).then(function () {
           toast('Status perjalanan diperbarui: ' + niceStatus(st), '');
-          if (st === 'SELESAI' && gpsRuntime.activeTaskUuid === tugasUuid) stopGpsTracking();
           setTimeout(loadDriverDashboardView, 600);
         });
       }
 
-      function startGpsTracking(tugasUuid) {
-        if (!navigator.geolocation) {
-          toast('Browser ini tidak mendukung fitur Geolocation GPS.', 'error');
+      function queueAndSendGpsPosition(pos, tugasUuid, forceSend) {
+        if (!pos || !pos.coords) return;
+        var acc = isFinite(Number(pos.coords.accuracy)) ? Number(pos.coords.accuracy) : 999;
+        var spd = (pos.coords.speed !== null && pos.coords.speed !== undefined && isFinite(Number(pos.coords.speed)) && Number(pos.coords.speed) >= 0)
+          ? Number(pos.coords.speed) : '';
+        var hdg = (pos.coords.heading !== null && pos.coords.heading !== undefined && isFinite(Number(pos.coords.heading)))
+          ? Number(pos.coords.heading) : '';
+        var activeStatus = '';
+        for (var i = 0; i < (state.driverTasks || []).length; i++) {
+          if (state.driverTasks[i].tugas_uuid === tugasUuid) {
+            activeStatus = state.driverTasks[i].status_perjalanan || '';
+            break;
+          }
+        }
+        var pt = {
+          gps_uuid: uuidv4(),
+          tugas_uuid: tugasUuid,
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+          accuracy_m: acc,
+          speed: spd,
+          heading: hdg,
+          status_perjalanan: activeStatus,
+          recorded_at: nowWitString()
+        };
+        gpsRuntime.lastPoint = pt;
+
+        var nowMs = Date.now();
+        if (!forceSend && gpsRuntime.lastSentMs > 0 && (nowMs - gpsRuntime.lastSentMs) < 15000) {
           return;
         }
-        stopGpsTracking();
-        gpsRuntime.activeTaskUuid = tugasUuid;
-        gpsRuntime.stateLabel = 'MENUNGGU IZIN LOKASI';
-        renderDriverView();
+        gpsRuntime.lastSentMs = nowMs;
 
-        gpsRuntime.watchId = navigator.geolocation.watchPosition(function (pos) {
-          var acc = pos.coords.accuracy || 999;
-          gpsRuntime.lastPoint = {
-            gps_uuid: uuidv4(),
-            tugas_uuid: tugasUuid,
-            latitude: pos.coords.latitude,
-            longitude: pos.coords.longitude,
-            accuracy_m: acc,
-            speed: pos.coords.speed || '',
-            heading: pos.coords.heading || '',
-            recorded_at: nowWitString()
-          };
-          gpsRuntime.stateLabel = !state.online ? 'INTERNET TERPUTUS (GPS DISIMPAN LOKAL)' : (acc > 100 ? 'SINYAL GPS LEMAH' : 'GPS AKTIF');
+        // Jangan klaim GPS AKTIF sebelum server mengonfirmasi penerimaan!
+        gpsRuntime.stateCode = 'GPS_AKTIF_MENUNGGU_SINKRON';
+        gpsRuntime.stateLabel = state.online ? 'GPS AKTIF - MENUNGGU SINKRONISASI' : 'GPS AKTIF - MENUNGGU SINKRONISASI (OFFLINE)';
+        if (state.route === 'driver') renderDriverView();
 
-          var nowMs = Date.now();
-          if (nowMs - gpsRuntime.lastSentMs >= 15000 || gpsRuntime.lastSentMs === 0) {
-            gpsRuntime.lastSentMs = nowMs;
-            var pt = gpsRuntime.lastPoint;
-            securePut('gpsQueue', 'gps_uuid', pt.gps_uuid, pt).then(function () {
-              if (state.online) syncGpsQueueNow(false);
-            }).catch(function () {});
-          }
+        securePut('gpsQueue', 'gps_uuid', pt.gps_uuid, pt).then(function () {
+          return refreshGpsPendingCount();
+        }).then(function () {
+          if (state.online) return syncGpsQueueNow(false);
+        }).catch(function (err) {
+          gpsRuntime.lastSyncError = 'Gagal menyimpan lokal: ' + (err && err.message ? err.message : String(err));
           if (state.route === 'driver') renderDriverView();
-        }, function (err) {
-          if (err && err.code === 1) gpsRuntime.stateLabel = 'GPS TIDAK AKTIF (IZIN DITOLAK)';
-          else gpsRuntime.stateLabel = 'SINYAL GPS LEMAH / ERROR';
-          toast('GPS: ' + (err && err.message ? err.message : 'Izin lokasi ditolak.'), 'error');
-          if (state.route === 'driver') renderDriverView();
-        }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
+        });
       }
 
-      function stopGpsTracking() {
+      function refreshGpsPendingCount() {
+        return secureAll('gpsQueue').then(function (pts) {
+          gpsRuntime.pendingCount = (pts && pts.length) ? pts.length : 0;
+          return gpsRuntime.pendingCount;
+        }).catch(function () { return 0; });
+      }
+
+      function startGpsTracking(tugasUuid) {
+        if (!navigator.geolocation) {
+          gpsRuntime.stateCode = 'GPS_TIDAK_AKTIF';
+          gpsRuntime.stateLabel = 'GPS TIDAK AKTIF (TIDAK DIDUKUNG BROWSER)';
+          toast('Browser ini tidak mendukung fitur Geolocation GPS. Gunakan Google Chrome di Android melalui HTTPS.', 'error');
+          if (state.route === 'driver') renderDriverView();
+          return;
+        }
+        stopGpsTracking(true);
+        gpsRuntime.activeTaskUuid = tugasUuid;
+        gpsRuntime.lastSyncError = '';
+        gpsRuntime.lastSentMs = 0;
+        gpsRuntime.stateCode = 'GPS_AKTIF_MENUNGGU_SINKRON';
+        gpsRuntime.stateLabel = 'MENUNGGU IZIN / KOORDINAT GPS';
+        if (state.route === 'driver') renderDriverView();
+
+        var isFirstFix = true;
+        gpsRuntime.watchId = navigator.geolocation.watchPosition(function (pos) {
+          queueAndSendGpsPosition(pos, tugasUuid, isFirstFix);
+          isFirstFix = false;
+        }, function (err) {
+          if (err && err.code === 1) {
+            gpsRuntime.stateCode = 'GPS_TIDAK_AKTIF';
+            gpsRuntime.stateLabel = 'GPS TIDAK AKTIF (IZIN DITOLAK)';
+            gpsRuntime.lastSyncError = 'Izin lokasi ditolak. Aktifkan izin Lokasi pada pengaturan situs Chrome HP Anda.';
+          } else {
+            gpsRuntime.stateCode = 'GPS_TERPUTUS';
+            gpsRuntime.stateLabel = 'GPS TERPUTUS / SINYAL LEMAH';
+            gpsRuntime.lastSyncError = (err && err.message) ? err.message : 'Koordinat belum tersedia. Pastikan GPS HP menyala.';
+          }
+          toast('GPS: ' + gpsRuntime.lastSyncError, 'error');
+          if (state.route === 'driver') renderDriverView();
+        }, { enableHighAccuracy: true, maximumAge: 8000, timeout: 25000 });
+
+        // Fallback berkala setiap 18 detik agar tetap update meski kendaraan berhenti sementara
+        gpsRuntime.intervalId = setInterval(function () {
+          if (!gpsRuntime.activeTaskUuid) return;
+          if (state.online && gpsRuntime.pendingCount > 0) {
+            syncGpsQueueNow(false);
+          }
+          if (gpsRuntime.lastAckMs > 0 && (Date.now() - gpsRuntime.lastAckMs) > 95000 && gpsRuntime.stateCode === 'GPS_AKTIF') {
+            gpsRuntime.stateCode = 'GPS_TERPUTUS';
+            gpsRuntime.stateLabel = 'GPS TERPUTUS';
+            if (state.route === 'driver') renderDriverView();
+          }
+          navigator.geolocation.getCurrentPosition(function (pos) {
+            queueAndSendGpsPosition(pos, gpsRuntime.activeTaskUuid, false);
+          }, function () {}, { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 });
+        }, 18000);
+      }
+
+      function stopGpsTracking(silent) {
         if (gpsRuntime.watchId !== null && navigator.geolocation) {
           navigator.geolocation.clearWatch(gpsRuntime.watchId);
         }
+        if (gpsRuntime.intervalId !== null) {
+          clearInterval(gpsRuntime.intervalId);
+        }
         gpsRuntime.watchId = null;
+        gpsRuntime.intervalId = null;
+        gpsRuntime.activeTaskUuid = '';
+        gpsRuntime.stateCode = 'GPS_TIDAK_AKTIF';
         gpsRuntime.stateLabel = 'GPS TIDAK AKTIF';
-        if (state.route === 'driver') renderDriverView();
+        if (!silent && state.route === 'driver') renderDriverView();
       }
 
       function syncGpsQueueNow(manual) {
         if (!state.online || !state.token) {
-          if (manual) toast('Tidak ada koneksi internet. Titik GPS tetap tersimpan di IndexedDB.', 'warn');
+          if (manual) toast('Tidak ada koneksi internet. Titik GPS tetap aman di antrean lokal HP.', 'warn');
           return Promise.resolve();
         }
         return secureAll('gpsQueue').then(function (pts) {
+          gpsRuntime.pendingCount = (pts && pts.length) ? pts.length : 0;
           if (!pts || pts.length === 0) {
             if (manual) toast('Semua titik GPS sudah tersinkronisasi.', '');
             return;
           }
+          pts.sort(function (a, b) { return String(a.recorded_at || '').localeCompare(String(b.recorded_at || '')); });
           var batch = pts.slice(0, 40);
           return callApi('saveGpsBatch', { points: batch }).then(function (res) {
-            if (res && res.ok) {
-              var dels = batch.map(function (p) { return idbRawDelete('gpsQueue', p.gps_uuid); });
-              return Promise.all(dels).then(function () {
-                if (manual) toast((res.saved || 0) + ' titik GPS terkirim (' + (res.duplicates || 0) + ' duplikat diabaikan).', '');
-              });
+            if (!res || !res.ok) {
+              var msgErr = (res && res.message) || 'Server menolak data GPS.';
+              gpsRuntime.lastSyncError = msgErr;
+              gpsRuntime.stateCode = 'GPS_AKTIF_MENUNGGU_SINKRON';
+              gpsRuntime.stateLabel = 'GPS AKTIF - MENUNGGU SINKRONISASI';
+              if (manual) toast('Gagal kirim GPS: ' + msgErr, 'error');
+              if (state.route === 'driver') renderDriverView();
+              return;
             }
+            // KRITIS: hanya hapus titik GPS yang TERKONFIRMASI tersimpan atau duplikat di server!
+            var confirmed = (res.saved_uuids || []).concat(res.duplicate_uuids || []);
+            var dels = [];
+            for (var c = 0; c < confirmed.length; c++) {
+              dels.push(idbRawDelete('gpsQueue', confirmed[c]));
+            }
+            return Promise.all(dels).then(function () {
+              return refreshGpsPendingCount();
+            }).then(function (remain) {
+              if ((res.saved || 0) > 0 || (res.duplicates || 0) > 0) {
+                gpsRuntime.lastAckMs = Date.now();
+                gpsRuntime.lastSyncError = '';
+                gpsRuntime.stateCode = remain > 0 ? 'GPS_AKTIF_MENUNGGU_SINKRON' : 'GPS_AKTIF';
+                gpsRuntime.stateLabel = remain > 0 ? 'GPS AKTIF - MENUNGGU SINKRONISASI' : 'GPS AKTIF';
+              }
+              if (res.errors && res.errors.length > 0) {
+                gpsRuntime.lastSyncError = res.errors[0].message || 'Sebagian titik GPS ditolak server.';
+                if ((res.saved || 0) === 0 && (res.duplicates || 0) === 0) {
+                  gpsRuntime.stateCode = 'GPS_AKTIF_MENUNGGU_SINKRON';
+                  gpsRuntime.stateLabel = 'GPS AKTIF - MENUNGGU SINKRONISASI';
+                }
+                if (manual) toast(gpsRuntime.lastSyncError, 'error');
+              } else if (manual) {
+                toast((res.saved || 0) + ' titik GPS diterima server (' + (res.duplicates || 0) + ' duplikat diabaikan).', '');
+              }
+              if (state.route === 'driver') renderDriverView();
+            });
           });
-        }).catch(function () {});
+        }).catch(function (err) {
+          gpsRuntime.lastSyncError = (err && err.message) ? err.message : 'Gagal menghubungi server.';
+          gpsRuntime.stateCode = gpsRuntime.watchId !== null ? 'GPS_AKTIF_MENUNGGU_SINKRON' : 'GPS_TERPUTUS';
+          gpsRuntime.stateLabel = gpsRuntime.watchId !== null ? 'GPS AKTIF - MENUNGGU SINKRONISASI' : 'GPS TERPUTUS';
+          if (manual) toast('Gagal kirim GPS: ' + gpsRuntime.lastSyncError, 'error');
+          if (state.route === 'driver') renderDriverView();
+        });
       }
 
       function toggleScreenWakeLock() {
@@ -4624,104 +5156,335 @@
 
       /* ---------- PETA PEMANTAUAN KEDUA AMBULANS (LEAFLET + FALLBACK SVG) ---------- */
       function ensureLeafletLoaded(cb) {
-        if (window.L) { cb(true); return; }
+        if (window.L && gpsRuntime.leafletCssReady) { cb(true); return; }
         if (!state.online) { cb(false); return; }
-        var css = document.createElement('link');
-        css.rel = 'stylesheet';
-        css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-        document.head.appendChild(css);
-        var sc = document.createElement('script');
-        sc.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-        sc.onload = function () { cb(true); };
-        sc.onerror = function () { cb(false); };
-        document.head.appendChild(sc);
+        var done = false;
+        function finish(ok) {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          cb(ok && Boolean(window.L));
+        }
+        var timer = setTimeout(function () { finish(false); }, 6500);
+
+        var jsReady = Boolean(window.L);
+        var cssReady = Boolean(gpsRuntime.leafletCssReady);
+        function checkBoth() {
+          if (jsReady && cssReady) finish(true);
+        }
+
+        if (!cssReady) {
+          var css = document.createElement('link');
+          css.rel = 'stylesheet';
+          css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+          css.onload = function () { gpsRuntime.leafletCssReady = true; cssReady = true; checkBoth(); };
+          css.onerror = function () { gpsRuntime.leafletCssReady = false; finish(false); };
+          document.head.appendChild(css);
+        }
+        if (!jsReady) {
+          var sc = document.createElement('script');
+          sc.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+          sc.onload = function () { jsReady = true; checkBoth(); };
+          sc.onerror = function () { finish(false); };
+          document.head.appendChild(sc);
+        }
       }
 
       function renderOfflineCorridorSvg(vehicles) {
         // Proyeksi sederhana koridor laut Pulau Mayau (1.3167, 126.3833) <-> Ternate (0.7833, 127.3833)
         var minLat = 0.65, maxLat = 1.45, minLng = 126.25, maxLng = 127.55;
-        var W = 640, H = 340;
-        function px(lng) { return 40 + ((lng - minLng) / (maxLng - minLng)) * (W - 80); }
-        function py(lat) { return H - 40 - ((lat - minLat) / (maxLat - minLat)) * (H - 80); }
-        var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:100%;background:#E6F0F8;">' +
-          '<line x1="' + px(126.3833) + '" y1="' + py(1.3167) + '" x2="' + px(127.3833) + '" y2="' + py(0.7833) + '" stroke="#9FB3C8" stroke-dasharray="6 4" stroke-width="2"/>' +
-          '<circle cx="' + px(126.3833) + '" cy="' + py(1.3167) + '" r="8" fill="#0F2942"/><text x="' + (px(126.3833) + 12) + '" y="' + (py(1.3167) + 4) + '" font-size="12" font-weight="700" fill="#0F2942">Pulau Mayau</text>' +
-          '<circle cx="' + px(127.3833) + '" cy="' + py(0.7833) + '" r="8" fill="#0D7A5F"/><text x="' + (px(127.3833) - 65) + '" y="' + (py(0.7833) + 22) + '" font-size="12" font-weight="700" fill="#0D7A5F">Kota Ternate</text>';
+        var W = 640, H = 360;
+        function px(lng) { return 48 + ((lng - minLng) / (maxLng - minLng)) * (W - 96); }
+        function py(lat) { return H - 48 - ((lat - minLat) / (maxLat - minLat)) * (H - 96); }
+        var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMidYMid meet" style="width:100%;height:100%;display:block;background:#E6F0F8;">' +
+          '<line x1="0" y1="' + Math.round(H / 2) + '" x2="' + W + '" y2="' + Math.round(H / 2) + '" stroke="#CBD5E1" stroke-dasharray="3 5" stroke-width="1"/>' +
+          '<line x1="' + Math.round(W / 2) + '" y1="0" x2="' + Math.round(W / 2) + '" y2="' + H + '" stroke="#CBD5E1" stroke-dasharray="3 5" stroke-width="1"/>' +
+          '<line x1="' + px(126.3833) + '" y1="' + py(1.3167) + '" x2="' + px(127.3833) + '" y2="' + py(0.7833) + '" stroke="#64748B" stroke-dasharray="6 4" stroke-width="2.2"/>' +
+          '<circle cx="' + px(126.3833) + '" cy="' + py(1.3167) + '" r="9" fill="#0F2942" stroke="#fff" stroke-width="2"/><text x="' + (px(126.3833) + 13) + '" y="' + (py(1.3167) + 4) + '" font-size="13" font-weight="800" fill="#0F2942">Pulau Mayau</text>' +
+          '<circle cx="' + px(127.3833) + '" cy="' + py(0.7833) + '" r="9" fill="#0D7A5F" stroke="#fff" stroke-width="2"/><text x="' + (px(127.3833) - 82) + '" y="' + (py(0.7833) + 24) + '" font-size="13" font-weight="800" fill="#0D7A5F">Kota Ternate</text>';
         for (var i = 0; i < vehicles.length; i++) {
           var v = vehicles[i];
           if (!v.latest_point) continue;
-          var x = Math.max(20, Math.min(W - 20, px(v.latest_point.longitude)));
-          var y = Math.max(20, Math.min(H - 20, py(v.latest_point.latitude)));
+          var x = Math.max(24, Math.min(W - 24, px(v.latest_point.longitude)));
+          var y = Math.max(24, Math.min(H - 24, py(v.latest_point.latitude)));
           var col = v.jenis_ambulans === 'LAUT' ? '#0F2942' : '#B45309';
-          svg += '<circle cx="' + x + '" cy="' + y + '" r="9" fill="' + col + '" stroke="#fff" stroke-width="2"/><text x="' + (x + 11) + '" y="' + (y + 4) + '" font-size="11" font-weight="700" fill="' + col + '">' + esc(v.jenis_ambulans + ' ' + v.no_rujukan) + '</text>';
+          svg += '<circle cx="' + x + '" cy="' + y + '" r="10" fill="' + col + '" stroke="#fff" stroke-width="2.2"/><text x="' + (x + 12) + '" y="' + (y + 4) + '" font-size="12" font-weight="700" fill="' + col + '">' + esc(v.jenis_ambulans + ' ' + v.no_rujukan) + '</text>';
         }
-        svg += '<text x="16" y="24" font-size="11" fill="#486581">Mode Peta Koordinat (Offline / Fallback Radar Koridor Mayau - Ternate)</text></svg>';
+        svg += '<text x="16" y="24" font-size="11.5" font-weight="600" fill="#334E68">Radar Koridor Mayau - Ternate (Mode Cadangan)</text></svg>';
         return svg;
       }
 
-      function loadFleetMapView() {
+      function createVehicleDivIcon(jenis) {
+        var isLaut = jenis === 'LAUT';
+        var bg = isLaut ? '#0F2942' : '#B45309';
+        var svg = isLaut
+          ? '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20l2-2c1.5-1.5 3.5-1.5 5 0s3.5 1.5 5 0 3.5-1.5 5 0l2 2"/><path d="M4 16l2-7h12l2 7"/><path d="M9 9V5h6v4"/></svg>'
+          : '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="6" width="14" height="11" rx="2"/><path d="M15 10h4l3 3v4h-7z"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/><path d="M8 9v5M5.5 11.5h5"/></svg>';
+        return window.L.divIcon({
+          className: 'siperla-vehicle-icon',
+          html: '<div style="width:36px;height:36px;border-radius:50%;background:' + bg + ';border:3px solid #FFFFFF;box-shadow:0 3px 10px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;">' + svg + '</div>',
+          iconSize: [36, 36],
+          iconAnchor: [18, 18],
+          popupAnchor: [0, -18]
+        });
+      }
+
+      function focusFleetMapTarget(target) {
+        var map = gpsRuntime.leafletMap;
+        var vehicles = gpsRuntime.leafletVehicles || [];
+        if (!map || !window.L) {
+          toast('Peta OpenStreetMap belum aktif.', 'warn');
+          return;
+        }
+        if (target === 'ALL') {
+          var bounds = [[1.3167, 126.3833], [0.7833, 127.3833]];
+          for (var i = 0; i < vehicles.length; i++) {
+            if (vehicles[i].latest_point) bounds.push([vehicles[i].latest_point.latitude, vehicles[i].latest_point.longitude]);
+          }
+          map.fitBounds(bounds, { padding: [32, 32] });
+          return;
+        }
+        var found = null;
+        for (var j = 0; j < vehicles.length; j++) {
+          if (vehicles[j].jenis_ambulans === target && vehicles[j].latest_point) {
+            if (!found || vehicles[j].gps_state === 'GPS_AKTIF') found = vehicles[j];
+          }
+        }
+        if (!found) {
+          toast('Belum ada titik GPS untuk Ambulans ' + target + '.', 'warn');
+          return;
+        }
+        map.setView([found.latest_point.latitude, found.latest_point.longitude], target === 'LAUT' ? 11 : 14);
+      }
+
+      function renderVehicleDetailCardHtml(title, accentClass, v) {
+        if (!v) {
+          return '<div class="card" style="margin:0;"><div class="card-head"><h3>' + esc(title) + '</h3>' + gpsStateBadgeHtml('GPS_TIDAK_AKTIF', 'BELUM DITUGASKAN') + '</div>' +
+            '<div class="card-body" style="color:var(--muted);font-size:13px;">Belum ada penugasan aktif untuk ' + esc(title.toLowerCase()) + '.</div></div>';
+        }
+        var lp = v.latest_point;
+        var eta = v.eta || {};
+        var spdTxt = (eta.kecepatan_kmh !== null && eta.kecepatan_kmh !== undefined)
+          ? (eta.kecepatan_kmh + ' km/jam')
+          : ((lp && lp.speed !== '' && isFinite(Number(lp.speed))) ? (Math.round(Number(lp.speed) * 3.6 * 10) / 10 + ' km/jam') : 'Belum tersedia');
+        var distTxt = (eta.jarak_km !== null && eta.jarak_km !== undefined) ? (eta.jarak_km + ' km') : 'Belum tersedia';
+        var etaTxt = eta.eta_tersedia ? eta.eta_label : ('Estimasi belum tersedia' + (eta.alasan_eta ? ' (' + eta.alasan_eta + ')' : ''));
+        var tibaTxt = (eta.eta_tersedia && eta.jam_tiba_wit) ? eta.jam_tiba_wit : '-';
+        var gmapsUrl = lp ? ('https://www.google.com/maps?q=' + encodeURIComponent(lp.latitude + ',' + lp.longitude)) : '';
+        var canWa = Boolean(v.driver_hp_wa && state.user && state.user.role !== 'PETUGAS_BAHIM');
+
+        return '<div class="card ' + accentClass + '" style="margin:0;">' +
+          '<div class="card-head"><h3>' + esc(title) + ' &bull; ' + esc(v.no_rujukan) + '</h3>' + gpsStateBadgeHtml(v.gps_state) + '</div>' +
+          '<div class="card-body" style="font-size:13px;display:grid;gap:6px;">' +
+            '<div><strong>Nama Sopir:</strong> ' + esc(v.driver_nama || '-') + (v.identitas_kendaraan ? ' (' + esc(v.identitas_kendaraan) + ')' : '') + '</div>' +
+            '<div><strong>Status Perjalanan:</strong> <span class="badge badge-navy">' + esc(niceStatus(v.status_perjalanan)) + '</span></div>' +
+            '<div><strong>Lokasi Terakhir:</strong> ' + (lp ? (lp.latitude.toFixed(5) + ', ' + lp.longitude.toFixed(5)) : 'Belum ada koordinat GPS') + '</div>' +
+            '<div><strong>Tujuan Perjalanan:</strong> ' + esc(v.tujuan_pengantaran || (eta.destination && eta.destination.label) || '-') + '</div>' +
+            '<div class="kpi-grid cols-2" style="margin:4px 0 2px;">' +
+              '<div class="kpi-card accent-navy" style="padding:8px 10px;"><span class="kpi-label">Jarak Tersisa</span><span class="kpi-val" style="font-size:16px;">' + esc(distTxt) + '</span></div>' +
+              '<div class="kpi-card accent-green" style="padding:8px 10px;"><span class="kpi-label">Estimasi Waktu Tiba</span><span class="kpi-val" style="font-size:14px;">' + esc(etaTxt) + '</span></div>' +
+            '</div>' +
+            '<div><strong>Perkiraan Jam Tiba (WIT):</strong> ' + esc(tibaTxt) + (eta.metode_label ? ' <span style="font-size:11px;color:var(--muted);">(' + esc(eta.metode_label) + ')</span>' : '') + '</div>' +
+            '<div><strong>Kecepatan:</strong> ' + esc(spdTxt) + ' &bull; <strong>Akurasi GPS:</strong> ' + (lp ? ('±' + Math.round(lp.accuracy_m || 0) + ' m') : '-') + '</div>' +
+            '<div><strong>Waktu GPS Terakhir:</strong> ' + (lp ? (esc(lp.recorded_at) + ' WIT') : '-') + '</div>' +
+            '<div class="toolbar" style="margin-top:4px;">' +
+              (gmapsUrl ? '<a class="btn btn-outline btn-sm" href="' + gmapsUrl + '" target="_blank" rel="noopener noreferrer">Buka Google Maps</a>' : '') +
+              (canWa ? '<button type="button" class="btn wa-btn btn-sm" data-wa-phone="' + esc(v.driver_hp_wa) + '" data-wa-name="' + esc(v.driver_nama) + '" data-wa-msg="' + esc('Yth. ' + v.driver_nama + ', mohon pembaruan status perjalanan rujukan ' + v.no_rujukan + ' melalui SIPERLA.') + '" data-wa-jenis="WA_REMINDER" data-wa-ruj="' + esc(v.rujukan_uuid) + '" data-wa-noruj="' + esc(v.no_rujukan) + '">WA Driver</button>' : '') +
+            '</div>' +
+          '</div></div>';
+      }
+
+      function renderFleetPanelsHtml(vehicles) {
+        var lautV = null, pscV = null;
+        for (var i = 0; i < vehicles.length; i++) {
+          var v = vehicles[i];
+          if (v.jenis_ambulans === 'LAUT') {
+            if (!lautV || v.gps_state === 'GPS_AKTIF' || (lautV.status_perjalanan === 'SELESAI' && v.status_perjalanan !== 'SELESAI')) lautV = v;
+          } else if (v.jenis_ambulans === 'PSC') {
+            if (!pscV || v.gps_state === 'GPS_AKTIF' || (pscV.status_perjalanan === 'SELESAI' && v.status_perjalanan !== 'SELESAI')) pscV = v;
+          }
+        }
+        return '<div class="form-grid cols-2" style="margin-bottom:14px;">' +
+          renderVehicleDetailCardHtml('AMBULANS LAUT', 'accent-navy', lautV) +
+          renderVehicleDetailCardHtml('AMBULANS PSC', 'accent-amber', pscV) +
+        '</div>';
+      }
+
+      function updateFleetLeafletLayers(vehicles, shouldFitBounds) {
+        var map = gpsRuntime.leafletMap;
+        if (!map || !window.L) return;
+        if (gpsRuntime.leafletLayers) {
+          gpsRuntime.leafletLayers.clearLayers();
+        } else {
+          gpsRuntime.leafletLayers = window.L.layerGroup().addTo(map);
+        }
+        var lg = gpsRuntime.leafletLayers;
+        var bounds = [[1.3167, 126.3833], [0.7833, 127.3833]];
+
+        // Titik acuan Mayau & Ternate
+        window.L.circleMarker([1.3167, 126.3833], { radius: 8, color: '#fff', weight: 2, fillColor: '#0F2942', fillOpacity: 1 })
+          .addTo(lg).bindPopup('<b>BLUD Puskesmas Mayau</b>');
+        window.L.circleMarker([0.7833, 127.3833], { radius: 8, color: '#fff', weight: 2, fillColor: '#0D7A5F', fillOpacity: 1 })
+          .addTo(lg).bindPopup('<b>Kota Ternate (Pelabuhan / RS / Rumah Bahim)</b>');
+        // Garis rute rencana laut Mayau <-> Ternate (putus-putus)
+        window.L.polyline([[1.3167, 126.3833], [0.7833, 127.3833]], { color: '#64748B', weight: 2.5, dashArray: '8 6', opacity: 0.7 }).addTo(lg);
+
+        for (var vIdx = 0; vIdx < vehicles.length; vIdx++) {
+          var vh = vehicles[vIdx];
+          if (!vh.latest_point) continue;
+          var ll = [vh.latest_point.latitude, vh.latest_point.longitude];
+          bounds.push(ll);
+          var isLaut = vh.jenis_ambulans === 'LAUT';
+          var color = isLaut ? '#0F2942' : '#B45309';
+
+          // Garis jejak perjalanan aktual (solid warna berbeda untuk kapal vs mobil)
+          if (vh.trail && vh.trail.length > 1) {
+            var latlngs = vh.trail.map(function (tp) { return [tp.latitude, tp.longitude]; });
+            window.L.polyline(latlngs, { color: color, weight: 4, opacity: 0.85 }).addTo(lg);
+          }
+
+          var etaInfo = vh.eta || {};
+          var popupHtml = '<b>Ambulans ' + esc(vh.jenis_ambulans) + '</b><br>' +
+            'Sopir: <strong>' + esc(vh.driver_nama) + '</strong><br>' +
+            (vh.driver_hp_wa ? 'Kontak: ' + esc(vh.driver_hp_wa) + '<br>' : '') +
+            'Rujukan: ' + esc(vh.no_rujukan) + '<br>' +
+            'Tujuan: ' + esc(vh.tujuan_pengantaran || '-') + '<br>' +
+            'Status: ' + esc(niceStatus(vh.status_perjalanan)) + '<br>' +
+            'GPS: <strong>' + esc(String(vh.gps_state).replace(/_/g, ' ')) + '</strong><br>' +
+            'ETA: ' + esc(etaInfo.eta_tersedia ? (etaInfo.eta_label + ' • ' + etaInfo.jam_tiba_wit) : 'Estimasi belum tersedia') + '<br>' +
+            'Akurasi: ±' + Math.round(vh.latest_point.accuracy_m || 0) + ' m<br>' +
+            'Update: ' + esc(vh.latest_point.recorded_at) + ' WIT';
+
+          window.L.marker(ll, { icon: createVehicleDivIcon(vh.jenis_ambulans) })
+            .addTo(lg)
+            .bindPopup(popupHtml);
+        }
+
+        if (shouldFitBounds) {
+          map.fitBounds(bounds, { padding: [30, 30] });
+        }
+      }
+
+      function loadFleetMapView(silent) {
         var container = document.getElementById('viewContainer');
         if (!state.online) {
-          container.innerHTML = '<div class="card"><div class="card-body">Peta pemantauan langsung memerlukan koneksi internet. GPS terbaru dari server akan tampil saat kembali online.</div></div>';
+          container.innerHTML = '<div class="card"><div class="card-body">Peta pemantauan langsung memerlukan koneksi internet. Akun pemantau hanya membaca GPS kiriman HP Driver dari server.</div></div>';
           return;
         }
         callApi('getFleetMapData', {}).then(function (res) {
-          if (!res || !res.ok) { container.innerHTML = '<div class="card"><div class="card-body">' + esc((res && res.message) || 'Gagal memuat peta GPS.') + '</div></div>'; return; }
-          var vehicles = res.vehicles || [];
-          var html = '<div class="page-header"><div><h2>Peta Pemantauan Ambulans Laut &amp; PSC</h2><p>Update server: ' + esc(res.serverTime || '-') + ' WIT &bull; Mendukung rute Mayau ↔ Ternate</p></div>' +
-            '<button type="button" class="btn btn-navy btn-sm" data-action="refresh-fleetmap">' + ICONS.sync + 'Perbarui Posisi</button></div>' +
-            '<div class="card"><div class="card-body"><div id="fleetMapCanvas" class="fleet-map-box"></div></div></div>' +
-            '<div class="card"><div class="card-head"><h3>Daftar Armada Ditugaskan (' + vehicles.length + ')</h3></div><div class="card-body">';
-
-          if (vehicles.length === 0) {
-            html += '<div style="color:var(--muted);">Belum ada penugasan ambulans aktif.</div>';
-          } else {
-            html += '<div class="table-wrap"><table><thead><tr><th>Ambulans / Rujukan</th><th>Driver &amp; WA</th><th>Status Perjalanan</th><th>Status GPS</th><th>Koordinat &amp; Update Terakhir</th></tr></thead><tbody>';
-            for (var i = 0; i < vehicles.length; i++) {
-              var v = vehicles[i];
-              var lp = v.latest_point;
-              var gpsBadge = v.gps_state === 'AKTIF' ? '<span class="badge badge-green">GPS AKTIF</span>' : (v.gps_state === 'LOKASI_TERAKHIR' ? '<span class="badge badge-amber">LOKASI TERAKHIR DIKETAHUI</span>' : '<span class="badge badge-gray">GPS TIDAK AKTIF</span>');
-              html += '<tr><td><strong>' + esc(v.jenis_ambulans) + '</strong> &bull; ' + esc(v.no_rujukan) + '</td>' +
-                '<td>' + esc(v.driver_nama) + (v.driver_hp_wa ? '<br><button type="button" class="btn wa-btn btn-sm" style="min-height:28px;margin-top:3px;" data-wa-phone="' + esc(v.driver_hp_wa) + '" data-wa-name="' + esc(v.driver_nama) + '" data-wa-msg="' + esc('Yth. ' + v.driver_nama + ', mohon pembaruan status perjalanan rujukan ' + v.no_rujukan + ' melalui SIPERLA.') + '" data-wa-jenis="WA_REMINDER" data-wa-ruj="' + esc(v.rujukan_uuid) + '" data-wa-noruj="' + esc(v.no_rujukan) + '">WA Driver</button>' : '') + '</td>' +
-                '<td><span class="badge badge-navy">' + esc(niceStatus(v.status_perjalanan)) + '</span></td>' +
-                '<td>' + gpsBadge + '</td>' +
-                '<td>' + (lp ? (lp.latitude.toFixed(5) + ', ' + lp.longitude.toFixed(5) + '<br><span style="font-size:11px;color:var(--muted);">±' + Math.round(lp.accuracy_m || 0) + 'm • ' + esc(lp.recorded_at) + '</span>') : 'Belum ada titik GPS') + '</td></tr>';
-            }
-            html += '</tbody></table></div>';
+          if (!res || !res.ok) {
+            if (!silent) container.innerHTML = '<div class="card"><div class="card-body">' + esc((res && res.message) || 'Gagal memuat peta GPS.') + '</div></div>';
+            return;
           }
-          html += '</div></div>';
+          if (state.route !== 'fleetmap') return;
+          var vehicles = res.vehicles || [];
+          gpsRuntime.leafletVehicles = vehicles;
+
+          var canUpdateInPlace = Boolean(gpsRuntime.leafletMap && !gpsRuntime.forceRadar && document.getElementById('fleetMapCanvas'));
+          if (canUpdateInPlace) {
+            var updEl = document.getElementById('fleetMapUpdatedAt');
+            if (updEl) updEl.textContent = 'Update server: ' + (res.serverTime || '-') + ' WIT • Auto-refresh ±20 detik (posisi HP Driver)';
+            updateFleetLeafletLayers(vehicles, false);
+            var panelHost = document.getElementById('fleetVehiclePanels');
+            if (panelHost) panelHost.innerHTML = renderFleetPanelsHtml(vehicles);
+            var tblHost = document.getElementById('fleetVehicleTable');
+            if (tblHost) tblHost.innerHTML = renderFleetTableHtml(vehicles);
+            return;
+          }
+
+          var html = '<div class="page-header"><div><h2>Peta Pemantauan Ambulans Laut &amp; PSC</h2><p id="fleetMapUpdatedAt">Update server: ' + esc(res.serverTime || '-') + ' WIT &bull; Auto-refresh ±20 detik (posisi HP Driver)</p></div>' +
+            '<div class="toolbar">' +
+              '<button type="button" class="btn btn-outline btn-sm" data-map-focus="LAUT">Fokus Ambulans Laut</button>' +
+              '<button type="button" class="btn btn-outline btn-sm" data-map-focus="PSC">Fokus Ambulans PSC</button>' +
+              '<button type="button" class="btn btn-outline btn-sm" data-map-focus="ALL">Lihat Seluruh Rute</button>' +
+              '<button type="button" class="btn btn-outline btn-sm" id="btnToggleRadarMode">Ganti Radar / Peta</button>' +
+              '<button type="button" class="btn btn-navy btn-sm" data-action="refresh-fleetmap">' + ICONS.sync + 'Refresh Posisi</button>' +
+            '</div></div>' +
+            '<div class="card"><div class="card-body"><div id="fleetMapCanvas" class="fleet-map-box"></div><div id="fleetMapNote" style="font-size:11.5px;color:var(--muted);margin-top:6px;">Garis putus-putus: rencana rute laut Mayau &harr; Ternate. Garis solid biru tua: jejak kapal Ambulans Laut. Garis solid amber: jejak mobil Ambulans PSC. Klik ikon kendaraan untuk detail lengkap.</div></div></div>' +
+            '<div id="fleetVehiclePanels">' + renderFleetPanelsHtml(vehicles) + '</div>' +
+            '<div id="fleetVehicleTable">' + renderFleetTableHtml(vehicles) + '</div>';
           container.innerHTML = html;
 
           var box = document.getElementById('fleetMapCanvas');
+          var radarBtn = document.getElementById('btnToggleRadarMode');
+          if (radarBtn) {
+            radarBtn.addEventListener('click', function () {
+              if (gpsRuntime.leafletMap) {
+                try { gpsRuntime.leafletMap.remove(); } catch (e) {}
+                gpsRuntime.leafletMap = null;
+                gpsRuntime.leafletLayers = null;
+              }
+              gpsRuntime.forceRadar = !gpsRuntime.forceRadar;
+              loadFleetMapView(false);
+            });
+          }
+
+          if (gpsRuntime.forceRadar) {
+            if (box) box.innerHTML = renderOfflineCorridorSvg(vehicles);
+            return;
+          }
+
           ensureLeafletLoaded(function (ok) {
             if (!ok || !window.L || !box) {
               if (box) box.innerHTML = renderOfflineCorridorSvg(vehicles);
               return;
             }
-            var map = window.L.map(box).setView([1.05, 126.9], 9);
-            window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap' }).addTo(map);
-            var bounds = [[1.3167, 126.3833], [0.7833, 127.3833]];
-            window.L.marker([1.3167, 126.3833]).addTo(map).bindPopup('<b>BLUD Puskesmas Mayau</b>');
-            window.L.marker([0.7833, 127.3833]).addTo(map).bindPopup('<b>Kota Ternate (Pelabuhan / RS / Rumah Bahim)</b>');
-            for (var vIdx = 0; vIdx < vehicles.length; vIdx++) {
-              var vh = vehicles[vIdx];
-              if (!vh.latest_point) continue;
-              var ll = [vh.latest_point.latitude, vh.latest_point.longitude];
-              bounds.push(ll);
-              var color = vh.jenis_ambulans === 'LAUT' ? '#0F2942' : '#B45309';
-              if (vh.trail && vh.trail.length > 1) {
-                var latlngs = vh.trail.map(function (tp) { return [tp.latitude, tp.longitude]; });
-                window.L.polyline(latlngs, { color: color, weight: 3, opacity: 0.7 }).addTo(map);
-              }
-              window.L.circleMarker(ll, { radius: 9, color: '#fff', weight: 2, fillColor: color, fillOpacity: 0.95 })
-                .addTo(map)
-                .bindPopup('<b>Ambulans ' + esc(vh.jenis_ambulans) + '</b><br>' + esc(vh.driver_nama) + '<br>Rujukan: ' + esc(vh.no_rujukan) + '<br>Status: ' + esc(niceStatus(vh.status_perjalanan)) + '<br>GPS: ' + esc(vh.gps_state) + '<br>Akurasi: ±' + Math.round(vh.latest_point.accuracy_m || 0) + 'm<br>Update: ' + esc(vh.latest_point.recorded_at));
+            try {
+              var map = window.L.map(box, { zoomControl: true }).setView([1.05, 126.9], 9);
+              gpsRuntime.leafletMap = map;
+              gpsRuntime.leafletLayers = null;
+              var tileErrCount = 0;
+              var tiles = window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '&copy; OpenStreetMap',
+                crossOrigin: true
+              }).addTo(map);
+              tiles.on('tileerror', function () {
+                tileErrCount++;
+                if (tileErrCount >= 4 && box) {
+                  try { map.remove(); } catch (e) {}
+                  gpsRuntime.leafletMap = null;
+                  gpsRuntime.leafletLayers = null;
+                  box.innerHTML = renderOfflineCorridorSvg(vehicles);
+                }
+              });
+
+              updateFleetLeafletLayers(vehicles, true);
+              setTimeout(function () { if (gpsRuntime.leafletMap) gpsRuntime.leafletMap.invalidateSize(); }, 250);
+              setTimeout(function () { if (gpsRuntime.leafletMap) gpsRuntime.leafletMap.invalidateSize(); }, 900);
+            } catch (mapErr) {
+              gpsRuntime.leafletMap = null;
+              gpsRuntime.leafletLayers = null;
+              if (box) box.innerHTML = renderOfflineCorridorSvg(vehicles);
             }
-            map.fitBounds(bounds, { padding: [26, 26] });
           });
         }).catch(function (err) {
-          container.innerHTML = '<div class="card"><div class="card-body">' + esc(err.message) + '</div></div>';
+          if (!silent) container.innerHTML = '<div class="card"><div class="card-body">' + esc(err.message) + '</div></div>';
         });
+      }
+
+      function renderFleetTableHtml(vehicles) {
+        var html = '<div class="card"><div class="card-head"><h3>Daftar Seluruh Armada Ditugaskan (' + vehicles.length + ')</h3></div><div class="card-body">';
+        if (vehicles.length === 0) {
+          html += '<div style="color:var(--muted);">Belum ada penugasan ambulans aktif.</div>';
+        } else {
+          html += '<div class="table-wrap"><table><thead><tr><th>Ambulans / Rujukan</th><th>Driver &amp; WA</th><th>Status Perjalanan</th><th>Status GPS</th><th>ETA &amp; Koordinat Terakhir</th></tr></thead><tbody>';
+          for (var i = 0; i < vehicles.length; i++) {
+            var v = vehicles[i];
+            var lp = v.latest_point;
+            var eta = v.eta || {};
+            var gmapsUrl = lp ? ('https://www.google.com/maps?q=' + encodeURIComponent(lp.latitude + ',' + lp.longitude)) : '';
+            var canWa = Boolean(v.driver_hp_wa && state.user && state.user.role !== 'PETUGAS_BAHIM');
+            html += '<tr><td><strong>' + esc(v.jenis_ambulans) + '</strong> &bull; ' + esc(v.no_rujukan) + '</td>' +
+              '<td>' + esc(v.driver_nama) + (canWa ? '<br><button type="button" class="btn wa-btn btn-sm" style="min-height:28px;margin-top:3px;" data-wa-phone="' + esc(v.driver_hp_wa) + '" data-wa-name="' + esc(v.driver_nama) + '" data-wa-msg="' + esc('Yth. ' + v.driver_nama + ', mohon pembaruan status perjalanan rujukan ' + v.no_rujukan + ' melalui SIPERLA.') + '" data-wa-jenis="WA_REMINDER" data-wa-ruj="' + esc(v.rujukan_uuid) + '" data-wa-noruj="' + esc(v.no_rujukan) + '">WA Driver</button>' : '') + '</td>' +
+              '<td><span class="badge badge-navy">' + esc(niceStatus(v.status_perjalanan)) + '</span></td>' +
+              '<td>' + gpsStateBadgeHtml(v.gps_state) + '</td>' +
+              '<td>' + (eta.eta_tersedia ? ('<strong>' + esc(eta.eta_label) + '</strong> (' + esc(eta.jam_tiba_wit) + ')<br>') : '<span style="color:var(--muted);">Estimasi belum tersedia</span><br>') +
+                (lp ? (lp.latitude.toFixed(5) + ', ' + lp.longitude.toFixed(5) + '<br><span style="font-size:11px;color:var(--muted);">±' + Math.round(lp.accuracy_m || 0) + 'm • ' + esc(lp.recorded_at) + ' WIT</span><br><a class="btn btn-outline btn-sm" style="min-height:28px;margin-top:4px;font-size:11px;" href="' + gmapsUrl + '" target="_blank" rel="noopener noreferrer">Buka Google Maps</a>') : 'Belum ada titik GPS') + '</td></tr>';
+          }
+          html += '</tbody></table></div>';
+        }
+        html += '</div></div>';
+        return html;
       }
 
       /* ---------- MODUL RUMAH BAHIM ---------- */
@@ -4734,80 +5497,171 @@
         callApi('getBahimOverview', {}).then(function (res) {
           if (!res || !res.ok) { container.innerHTML = '<div class="card"><div class="card-body">' + esc((res && res.message) || 'Gagal memuat Rumah Bahim.') + '</div></div>'; return; }
           state.bahimData = res;
-          var sum = res.summary || {};
-          var beds = res.beds || [];
-          var reservations = res.reservations || [];
-          var staff = res.staff || [];
-          var canManageBed = state.user.role === 'ADMIN' || state.user.role === 'PETUGAS_BAHIM';
-          var canReserve = state.user.role === 'ADMIN' || state.user.role === 'PETUGAS' || state.user.role === 'PETUGAS_BAHIM';
-
-          var html = '<div class="page-header"><div><h2>Pengelolaan Rumah Bahim</h2><p>Fasilitas singgah sementara pasien &amp; keluarga pendamping rujukan.</p></div>' +
-            '<div class="toolbar">' +
-              (canManageBed ? '<button type="button" class="btn btn-navy btn-sm" data-action="open-add-bed">+ Tambah Bed</button>' : '') +
-              (canReserve ? '<button type="button" class="btn btn-primary btn-sm" data-action="open-new-reservasi">+ Ajukan Reservasi</button>' : '') +
-              '<button type="button" class="btn btn-outline btn-sm" data-action="refresh-bahim">' + ICONS.sync + 'Refresh</button>' +
-            '</div></div>';
-
-          html += '<div class="kpi-grid cols-4">' +
-            '<div class="kpi-card accent-navy"><span class="kpi-label">Total Bed</span><span class="kpi-val">' + (sum.total || 0) + '</span></div>' +
-            '<div class="kpi-card accent-green"><span class="kpi-label">Tersedia</span><span class="kpi-val">' + (sum.tersedia || 0) + '</span></div>' +
-            '<div class="kpi-card accent-amber"><span class="kpi-label">Dipesan</span><span class="kpi-val">' + (sum.dipesan || 0) + '</span></div>' +
-            '<div class="kpi-card accent-red"><span class="kpi-label">Ditempati</span><span class="kpi-val">' + (sum.ditempati || 0) + '</span></div>' +
-          '</div>';
-
-          html += '<div class="card"><div class="card-head"><h3>Daftar Kamar &amp; Tempat Tidur</h3></div><div class="card-body">';
-          if (beds.length === 0) {
-            html += '<div style="color:var(--muted);">Belum ada data kamar/tempat tidur. Tambahkan lewat tombol <b>+ Tambah Bed</b>.</div>';
-          } else {
-            html += '<div class="bed-grid">';
-            for (var i = 0; i < beds.length; i++) {
-              var b = beds[i];
-              html += '<div class="bed-card st-' + esc(b.status_bed) + '"><strong>' + esc(b.nama_kamar) + '</strong><br><span style="font-size:12px;">Bed ' + esc(b.nomor_bed) + ' • Kapasitas ' + esc(b.kapasitas) + '</span><br>' +
-                '<div style="margin-top:6px;"><span class="badge badge-' + (b.status_bed === 'TERSEDIA' ? 'green' : (b.status_bed === 'DIPESAN' ? 'amber' : (b.status_bed === 'DITEMPATI' ? 'red' : 'gray'))) + '">' + esc(niceStatus(b.status_bed)) + '</span></div>' +
-                (canManageBed ? '<button type="button" class="btn btn-outline btn-sm" style="margin-top:8px;width:100%;" data-edit-bed="' + esc(b.bed_uuid) + '">Ubah Status</button>' : '') +
-              '</div>';
-            }
-            html += '</div>';
-          }
-          html += '</div></div>';
-
-          html += '<div class="card"><div class="card-head"><h3>Reservasi Rumah Bahim (' + reservations.length + ')</h3></div><div class="card-body">';
-          if (reservations.length === 0) {
-            html += '<div style="color:var(--muted);">Belum ada permintaan reservasi.</div>';
-          } else {
-            html += '<div class="table-wrap"><table><thead><tr><th>Rujukan / Pasien</th><th>Kamar &amp; Bed</th><th>Tanggal</th><th>Status</th><th>Aksi</th></tr></thead><tbody>';
-            for (var j = 0; j < reservations.length; j++) {
-              var rv = reservations[j];
-              html += '<tr><td><strong>' + esc(rv.no_rujukan) + '</strong><br>' + esc(rv.nama_pasien) + '</td><td>' + esc(rv.label_kamar_bed) + '</td><td>' + esc(rv.tgl_rencana_masuk + ' s/d ' + rv.tgl_rencana_keluar) + '</td>' +
-                '<td><span class="badge badge-' + (rv.status_reservasi === 'CHECK_IN' ? 'green' : (rv.status_reservasi === 'DITOLAK' || rv.status_reservasi === 'DIBATALKAN' ? 'red' : 'amber')) + '">' + esc(niceStatus(rv.status_reservasi)) + '</span>' + (rv.alasan_tolak ? '<br><span style="font-size:11px;color:var(--red);">' + esc(rv.alasan_tolak) + '</span>' : '') + '</td>' +
-                '<td><div style="display:flex;gap:5px;flex-wrap:wrap;">' +
-                  (canManageBed && rv.status_reservasi === 'DIAJUKAN' ? '<button type="button" class="btn btn-primary btn-sm" data-bahim-act="SETUJUI" data-bahim-id="' + esc(rv.reservasi_uuid) + '">Setujui</button><button type="button" class="btn btn-danger btn-sm" data-bahim-act="TOLAK" data-bahim-id="' + esc(rv.reservasi_uuid) + '">Tolak</button>' : '') +
-                  (canManageBed && (rv.status_reservasi === 'DISETUJUI' || rv.status_reservasi === 'DIAJUKAN') ? '<button type="button" class="btn btn-navy btn-sm" data-bahim-act="CHECK_IN" data-bahim-id="' + esc(rv.reservasi_uuid) + '">Check-In</button>' : '') +
-                  (canManageBed && rv.status_reservasi === 'CHECK_IN' ? '<button type="button" class="btn btn-primary btn-sm" data-bahim-act="CHECK_OUT" data-bahim-id="' + esc(rv.reservasi_uuid) + '">Check-Out</button>' : '') +
-                  (canReserve && (rv.status_reservasi === 'DIAJUKAN' || rv.status_reservasi === 'DISETUJUI') ? '<button type="button" class="btn btn-outline btn-sm" data-bahim-act="BATALKAN" data-bahim-id="' + esc(rv.reservasi_uuid) + '">Batal</button>' : '') +
-                '</div></td></tr>';
-            }
-            html += '</tbody></table></div>';
-          }
-          html += '</div></div>';
-
-          html += '<div class="card"><div class="card-head"><h3>Petugas Piket Rumah Bahim</h3></div><div class="card-body">';
-          if (staff.length === 0) {
-            html += '<div style="color:var(--muted);">Belum ada akun PETUGAS_BAHIM aktif. Tambahkan melalui menu Kelola Akun Admin.</div>';
-          } else {
-            html += '<div class="table-wrap"><table><thead><tr><th>Nama</th><th>Jadwal Piket</th><th>Status</th><th>Kontak</th></tr></thead><tbody>';
-            for (var s = 0; s < staff.length; s++) {
-              var stf = staff[s];
-              html += '<tr><td><strong>' + esc(stf.nama_lengkap) + '</strong></td><td>' + esc(stf.jadwal_piket || '-') + '</td><td><span class="badge badge-green">' + esc(stf.status_kesiapan || 'SIAP') + '</span></td>' +
-                '<td>' + (stf.no_hp_wa ? '<button type="button" class="btn wa-btn btn-sm" data-wa-phone="' + esc(stf.no_hp_wa) + '" data-wa-name="' + esc(stf.nama_lengkap) + '" data-wa-msg="' + esc('Yth. Petugas Rumah Bahim (' + stf.nama_lengkap + '), mohon koordinasi terkait reservasi pasien rujukan SIPERLA.') + '" data-wa-jenis="WA_BAHIM">Hubungi WhatsApp</button>' : '-') + '</td></tr>';
-            }
-            html += '</tbody></table></div>';
-          }
-          html += '</div></div>';
-          container.innerHTML = html;
+          if (!state.bahimTab) state.bahimTab = 'SEMUA';
+          renderBahimHtml();
         }).catch(function (err) {
           container.innerHTML = '<div class="card"><div class="card-body">' + esc(err.message) + '</div></div>';
         });
+      }
+
+      function loadPetugasBahimSummaryOnline() {
+        if (!state.online || !state.user) return;
+        callApi('getBahimOverview', {}).then(function (res) {
+          if (res && res.ok) {
+            state.bahimPetugasSummary = res;
+            if (state.route === 'dashboard' && state.user.role === 'PETUGAS') renderCurrentView();
+          }
+        }).catch(function () {});
+      }
+
+      function renderBahimHtml() {
+        var container = document.getElementById('viewContainer');
+        var res = state.bahimData;
+        if (!container || !res) return;
+        var sum = res.summary || {};
+        var beds = res.beds || [];
+        var reservations = res.reservations || [];
+        var staff = res.staff || [];
+        var history = res.history || [];
+        var activeTab = state.bahimTab || 'SEMUA';
+        var canManageBed = state.user.role === 'ADMIN' || state.user.role === 'PETUGAS_BAHIM';
+        var canReserve = state.user.role === 'ADMIN' || state.user.role === 'PETUGAS' || state.user.role === 'PETUGAS_BAHIM';
+
+        var filteredRes = reservations.filter(function (rv) {
+          if (activeTab === 'SEMUA') return true;
+          if (activeTab === 'MASUK') return rv.status_reservasi === 'MENUNGGU_KONFIRMASI' || rv.status_reservasi === 'MENUNGGU_KETERSEDIAAN_BED' || rv.status_reservasi === 'DRAFT';
+          if (activeTab === 'DISETUJUI') return rv.status_reservasi === 'DISETUJUI' || rv.status_reservasi === 'BED_DISIAPKAN';
+          if (activeTab === 'MENGINAP') return rv.status_reservasi === 'CHECK_IN';
+          if (activeTab === 'DITOLAK') return rv.status_reservasi === 'DITOLAK' || rv.status_reservasi === 'DIBATALKAN';
+          if (activeTab === 'CHECKOUT') return rv.status_reservasi === 'CHECK_OUT';
+          return true;
+        });
+
+        var html = '<div class="page-header"><div><h2>Pengelolaan Rumah Bahim</h2><p>Koordinasi 2-tahap: WhatsApp pemberitahuan awal &rarr; Reservasi resmi &amp; konfirmasi SIPERLA.</p></div>' +
+          '<div class="toolbar">' +
+            (canManageBed ? '<button type="button" class="btn btn-navy btn-sm" data-action="open-add-bed">+ Tambah Bed</button>' : '') +
+            (canReserve ? '<button type="button" class="btn btn-primary btn-sm" data-action="open-new-reservasi">+ Ajukan Reservasi</button>' : '') +
+            '<button type="button" class="btn btn-outline btn-sm" data-action="refresh-bahim">' + ICONS.sync + 'Refresh</button>' +
+          '</div></div>';
+
+        // KPI Tempat Tidur (5 metrik)
+        html += '<div class="kpi-grid cols-4" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr));">' +
+          '<div class="kpi-card accent-navy"><span class="kpi-label">Total Bed</span><span class="kpi-val">' + (sum.total || 0) + '</span></div>' +
+          '<div class="kpi-card accent-green"><span class="kpi-label">Tersedia</span><span class="kpi-val">' + (sum.tersedia || 0) + '</span></div>' +
+          '<div class="kpi-card accent-amber"><span class="kpi-label">Sedang Dipesan</span><span class="kpi-val">' + (sum.dipesan || 0) + '</span></div>' +
+          '<div class="kpi-card accent-red"><span class="kpi-label">Sedang Digunakan</span><span class="kpi-val">' + (sum.ditempati || 0) + '</span></div>' +
+          '<div class="kpi-card"><span class="kpi-label">Tidak Dapat Digunakan</span><span class="kpi-val">' + (sum.tidak_terpakai || 0) + '</span></div>' +
+        '</div>';
+
+        // KPI Operasional Reservasi (5 metrik)
+        html += '<div class="kpi-grid cols-4" style="grid-template-columns:repeat(auto-fit,minmax(145px,1fr));margin-top:-6px;">' +
+          '<div class="kpi-card accent-amber"><span class="kpi-label">Permintaan Masuk</span><span class="kpi-val">' + ((sum.menunggu_konfirmasi || 0) + (sum.menunggu_bed || 0)) + '</span><span class="kpi-sub">Menunggu konfirmasi/bed</span></div>' +
+          '<div class="kpi-card accent-green"><span class="kpi-label">Disetujui / Siap</span><span class="kpi-val">' + (sum.disetujui || 0) + '</span><span class="kpi-sub">Menunggu check-in</span></div>' +
+          '<div class="kpi-card accent-red"><span class="kpi-label">Ditolak</span><span class="kpi-val">' + (sum.ditolak || 0) + '</span><span class="kpi-sub">Dibatalkan: ' + (sum.dibatalkan || 0) + '</span></div>' +
+          '<div class="kpi-card accent-navy"><span class="kpi-label">Sedang Menginap</span><span class="kpi-val">' + (sum.sedang_menginap || 0) + '</span><span class="kpi-sub">Status Check-in</span></div>' +
+          '<div class="kpi-card"><span class="kpi-label">Riwayat Check-out</span><span class="kpi-val">' + (sum.riwayat_checkout || 0) + '</span><span class="kpi-sub">Selesai menggunakan</span></div>' +
+        '</div>';
+
+        // Daftar Kamar & Tempat Tidur
+        html += '<div class="card"><div class="card-head"><h3>Daftar Kamar &amp; Tempat Tidur</h3></div><div class="card-body">';
+        if (beds.length === 0) {
+          html += '<div style="color:var(--muted);">Belum ada data kamar/tempat tidur. Tambahkan lewat tombol <b>+ Tambah Bed</b>.</div>';
+        } else {
+          html += '<div class="bed-grid">';
+          for (var i = 0; i < beds.length; i++) {
+            var b = beds[i];
+            html += '<div class="bed-card st-' + esc(b.status_bed) + '"><strong>' + esc(b.nama_kamar) + '</strong><br><span style="font-size:12px;">Bed ' + esc(b.nomor_bed) + ' • Kapasitas ' + esc(b.kapasitas) + '</span>' +
+              (b.catatan ? '<br><span style="font-size:11px;color:var(--muted);">' + esc(b.catatan) + '</span>' : '') +
+              '<div style="margin-top:6px;"><span class="badge badge-' + (b.status_bed === 'TERSEDIA' ? 'green' : (b.status_bed === 'DIPESAN' ? 'amber' : (b.status_bed === 'DITEMPATI' ? 'red' : 'gray'))) + '">' + esc(niceStatus(b.status_bed)) + '</span></div>' +
+              (canManageBed ? '<button type="button" class="btn btn-outline btn-sm" style="margin-top:8px;width:100%;" data-edit-bed="' + esc(b.bed_uuid) + '">Ubah Status</button>' : '') +
+            '</div>';
+          }
+          html += '</div>';
+        }
+        html += '</div></div>';
+
+        // Daftar Reservasi dengan Filter Tab
+        var tabs = [
+          { id: 'SEMUA', label: 'Semua (' + reservations.length + ')' },
+          { id: 'MASUK', label: 'Masuk (' + ((sum.menunggu_konfirmasi || 0) + (sum.menunggu_bed || 0) + (sum.draft || 0)) + ')' },
+          { id: 'DISETUJUI', label: 'Disetujui / Siap (' + (sum.disetujui || 0) + ')' },
+          { id: 'MENGINAP', label: 'Menginap (' + (sum.sedang_menginap || 0) + ')' },
+          { id: 'DITOLAK', label: 'Ditolak / Batal (' + ((sum.ditolak || 0) + (sum.dibatalkan || 0)) + ')' },
+          { id: 'CHECKOUT', label: 'Riwayat Check-out (' + (sum.riwayat_checkout || 0) + ')' }
+        ];
+        var tabBar = '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">';
+        for (var ti = 0; ti < tabs.length; ti++) {
+          tabBar += '<button type="button" class="btn btn-sm ' + (activeTab === tabs[ti].id ? 'btn-navy' : 'btn-outline') + '" data-bahim-tab="' + tabs[ti].id + '">' + esc(tabs[ti].label) + '</button>';
+        }
+        tabBar += '</div>';
+
+        html += '<div class="card"><div class="card-head"><h3>Reservasi Rumah Bahim (' + filteredRes.length + ')</h3></div><div class="card-body">' + tabBar;
+        if (filteredRes.length === 0) {
+          html += '<div style="color:var(--muted);">Belum ada data reservasi pada kategori ini.</div>';
+        } else {
+          html += '<div class="table-wrap"><table><thead><tr><th>Rujukan / Pasien</th><th>Kebutuhan &amp; Jadwal</th><th>Kamar &amp; Bed Disiapkan</th><th>Status &amp; Konfirmasi</th><th>Aksi</th></tr></thead><tbody>';
+          for (var j = 0; j < filteredRes.length; j++) {
+            var rv = filteredRes[j];
+            var st = rv.status_reservasi;
+            html += '<tr>' +
+              '<td><strong>' + esc(rv.no_rujukan) + '</strong><br>' + esc(rv.nama_pasien) + '<br><span style="font-size:11px;color:var(--muted);">Pengaju: ' + esc(rv.pemohon_nama || '-') + '</span></td>' +
+              '<td style="font-size:12px;"><strong>' + esc(rv.jumlah_bed || '1') + ' Bed</strong> • ' + esc(rv.jumlah_pendamping || '0') + ' Pendamping<br>Datang: ' + esc(rv.waktu_perkiraan_datang || rv.tgl_rencana_masuk || '-') + '<br>Keluar: ' + esc(rv.tgl_rencana_keluar || '-') + (rv.kebutuhan_fasilitas ? '<br>Fasilitas: ' + esc(rv.kebutuhan_fasilitas) : '') + (rv.catatan ? '<br>Catatan: ' + esc(rv.catatan) : '') + '</td>' +
+              '<td>' + esc(rv.label_kamar_bed || 'Belum dipilih') + '</td>' +
+              '<td><span class="badge badge-' + bahimBadgeColor(st) + '">' + esc(niceStatus(st)) + '</span>' +
+                (rv.peninjau_nama ? '<br><span style="font-size:11px;color:var(--muted);">Oleh: ' + esc(rv.peninjau_nama) + (rv.waktu_konfirmasi ? ' • ' + esc(rv.waktu_konfirmasi) : '') + '</span>' : '') +
+                (rv.alasan_tolak ? '<br><span style="font-size:11px;color:var(--red);">Tolak: ' + esc(rv.alasan_tolak) + '</span>' : '') +
+                (rv.catatan_alternatif ? '<br><span style="font-size:11px;color:var(--navy);">Alternatif: ' + esc(rv.catatan_alternatif) + '</span>' : '') +
+                (rv.waktu_checkin ? '<br><span style="font-size:11px;color:var(--green);">In: ' + esc(rv.waktu_checkin) + '</span>' : '') +
+                (rv.waktu_checkout ? '<br><span style="font-size:11px;color:var(--muted);">Out: ' + esc(rv.waktu_checkout) + '</span>' : '') +
+              '</td>' +
+              '<td><div style="display:flex;gap:5px;flex-wrap:wrap;">' +
+                (canReserve && st === 'DRAFT' ? '<button type="button" class="btn btn-primary btn-sm" data-bahim-act="AJUKAN_DRAFT" data-bahim-id="' + esc(rv.reservasi_uuid) + '">Ajukan Resmi</button>' : '') +
+                (canManageBed && (st === 'MENUNGGU_KONFIRMASI' || st === 'MENUNGGU_KETERSEDIAAN_BED') ? '<button type="button" class="btn btn-primary btn-sm" data-bahim-act="SETUJUI" data-bahim-id="' + esc(rv.reservasi_uuid) + '">Setujui &amp; Pilih Bed</button>' : '') +
+                (canManageBed && (st === 'MENUNGGU_KONFIRMASI' || st === 'MENUNGGU_KETERSEDIAAN_BED' || st === 'DISETUJUI') ? '<button type="button" class="btn btn-navy btn-sm" data-bahim-act="SIAPKAN_BED" data-bahim-id="' + esc(rv.reservasi_uuid) + '">Bed Disiapkan</button>' : '') +
+                (canManageBed && st === 'MENUNGGU_KONFIRMASI' ? '<button type="button" class="btn btn-outline btn-sm" data-bahim-act="MENUNGGU_BED" data-bahim-id="' + esc(rv.reservasi_uuid) + '">Tunggu Bed</button>' : '') +
+                (canManageBed && (st === 'MENUNGGU_KONFIRMASI' || st === 'MENUNGGU_KETERSEDIAAN_BED' || st === 'DISETUJUI') ? '<button type="button" class="btn btn-danger btn-sm" data-bahim-act="TOLAK" data-bahim-id="' + esc(rv.reservasi_uuid) + '">Tolak</button>' : '') +
+                (canManageBed && (st === 'DISETUJUI' || st === 'BED_DISIAPKAN') ? '<button type="button" class="btn btn-primary btn-sm" data-bahim-act="CHECK_IN" data-bahim-id="' + esc(rv.reservasi_uuid) + '">Check-In</button>' : '') +
+                (canManageBed && st === 'CHECK_IN' ? '<button type="button" class="btn btn-navy btn-sm" data-bahim-act="CHECK_OUT" data-bahim-id="' + esc(rv.reservasi_uuid) + '">Check-Out</button>' : '') +
+                (canReserve && ['DRAFT', 'MENUNGGU_KONFIRMASI', 'MENUNGGU_KETERSEDIAAN_BED', 'DISETUJUI', 'BED_DISIAPKAN'].indexOf(st) !== -1 ? '<button type="button" class="btn btn-outline btn-sm" data-bahim-act="BATALKAN" data-bahim-id="' + esc(rv.reservasi_uuid) + '">Batal</button>' : '') +
+                '<button type="button" class="btn wa-btn btn-sm" data-wa-dynamic="BAHIM" data-wa-ruj="' + esc(rv.rujukan_uuid) + '">WA</button>' +
+              '</div></td></tr>';
+          }
+          html += '</tbody></table></div>';
+        }
+        html += '</div></div>';
+
+        // Riwayat Perubahan Status Rumah Bahim
+        html += '<div class="card"><div class="card-head"><h3>Riwayat Perubahan Status Reservasi</h3></div><div class="card-body">';
+        if (history.length === 0) {
+          html += '<div style="color:var(--muted);font-size:13px;">Belum ada riwayat perubahan status reservasi Rumah Bahim.</div>';
+        } else {
+          html += '<div class="table-wrap"><table><thead><tr><th>Waktu (WIT)</th><th>No. Rujukan</th><th>Perubahan Status</th><th>Catatan</th><th>Oleh</th></tr></thead><tbody>';
+          for (var hi = 0; hi < history.length; hi++) {
+            var hs = history[hi];
+            html += '<tr><td>' + esc(hs.waktu_perubahan) + '</td><td><strong>' + esc(hs.no_rujukan) + '</strong></td>' +
+              '<td>' + esc(niceStatus(hs.status_sebelumnya || 'BARU')) + ' &rarr; <strong>' + esc(niceStatus(hs.status_baru)) + '</strong></td>' +
+              '<td style="font-size:12px;">' + esc(hs.catatan || '-') + '</td>' +
+              '<td>' + esc(hs.diubah_oleh) + ' <span style="font-size:11px;color:var(--muted);">(' + esc(hs.role) + ')</span></td></tr>';
+          }
+          html += '</tbody></table></div>';
+        }
+        html += '</div></div>';
+
+        // Petugas Piket Rumah Bahim
+        html += '<div class="card"><div class="card-head"><h3>Petugas Piket Rumah Bahim</h3></div><div class="card-body">';
+        if (staff.length === 0) {
+          html += '<div style="color:var(--muted);">Belum ada akun PETUGAS_BAHIM aktif. Tambahkan melalui menu Kelola Akun Admin.</div>';
+        } else {
+          html += '<div class="table-wrap"><table><thead><tr><th>Nama</th><th>Jadwal Piket</th><th>Status</th><th>Kontak</th></tr></thead><tbody>';
+          for (var s = 0; s < staff.length; s++) {
+            var stf = staff[s];
+            html += '<tr><td><strong>' + esc(stf.nama_lengkap) + '</strong></td><td>' + esc(stf.jadwal_piket || '-') + '</td><td><span class="badge badge-green">' + esc(stf.status_kesiapan || 'SIAP') + '</span></td>' +
+              '<td>' + (stf.no_hp_wa ? '<button type="button" class="btn wa-btn btn-sm" data-wa-phone="' + esc(stf.no_hp_wa) + '" data-wa-name="' + esc(stf.nama_lengkap) + '" data-wa-msg="' + esc('Yth. Petugas Rumah Bahim (' + stf.nama_lengkap + '), mohon koordinasi terkait reservasi pasien rujukan SIPERLA.') + '" data-wa-jenis="WA_BAHIM">Hubungi WhatsApp</button>' : '-') + '</td></tr>';
+          }
+          html += '</tbody></table></div>';
+        }
+        html += '</div></div>';
+        container.innerHTML = html;
       }
 
       function openBahimBedModal(bedUuid) {
@@ -4854,68 +5708,218 @@
       }
 
       function openBahimReservationModal(presetRuj) {
-        var beds = (state.bahimData && state.bahimData.beds) || [];
-        var rujOpts = '';
+        if (!state.online) {
+          toast('Pengajuan reservasi resmi memerlukan koneksi online agar nomor rujukan & validasi bed akurat.', 'error');
+          return;
+        }
+        var refOptions = [];
         for (var i = 0; i < state.referrals.length; i++) {
           var rf = state.referrals[i];
-          rujOpts += '<option value="' + esc(rf.rujukan_uuid) + '"' + (rf.rujukan_uuid === presetRuj ? ' selected' : '') + '>' + esc(rf.no_rujukan + ' — ' + ((rf.pasien && rf.pasien.nama_lengkap) || '-')) + '</option>';
+          if (rf._offlineOnly) continue;
+          refOptions.push({
+            rujukan_uuid: rf.rujukan_uuid,
+            no_rujukan: rf.no_rujukan,
+            nama_pasien: (rf.pasien && rf.pasien.nama_lengkap) || '-',
+            estimasi_tiba: rf.estimasi_tiba || ''
+          });
         }
-        var bedOpts = '';
-        for (var b = 0; b < beds.length; b++) {
-          if (beds[b].status_bed === 'TIDAK_TERPAKAI') continue;
-          bedOpts += '<option value="' + esc(beds[b].bed_uuid) + '">' + esc(beds[b].nama_kamar + ' - Bed ' + beds[b].nomor_bed + ' [' + beds[b].status_bed + ']') + '</option>';
+        if (refOptions.length === 0 && state.bahimData && state.bahimData.referral_options) {
+          refOptions = state.bahimData.referral_options;
         }
-        if (!bedOpts) { toast('Belum ada tempat tidur yang tersedia untuk dipesan.', 'warn'); return; }
-        var today = nowWitString().substring(0, 10);
+        if (refOptions.length === 0) {
+          toast('Belum ada data rujukan tersimpan di server. Simpan/sinkronkan rujukan pasien terlebih dahulu.', 'warn');
+          return;
+        }
+        var rujOpts = '';
+        var presetEst = '';
+        for (var r = 0; r < refOptions.length; r++) {
+          var ro = refOptions[r];
+          if (ro.rujukan_uuid === presetRuj) presetEst = ro.estimasi_tiba || '';
+          rujOpts += '<option value="' + esc(ro.rujukan_uuid) + '"' + (ro.rujukan_uuid === presetRuj ? ' selected' : '') + '>' + esc(ro.no_rujukan + ' — ' + ro.nama_pasien) + '</option>';
+        }
+        var nowLocal = toDatetimeLocalValue(presetEst || nowWitString());
+        var today = nowLocal.substring(0, 10);
         var body = '<form class="form-grid" novalidate>' +
-          '<div class="field"><label>Nomor Rujukan Pasien</label><select id="rvRuj">' + rujOpts + '</select></div>' +
-          '<div class="field"><label>Pilih Tempat Tidur</label><select id="rvBed">' + bedOpts + '</select></div>' +
+          '<div style="font-size:12px;color:var(--muted);padding:8px 10px;background:#F3F6FA;border-radius:8px;">Reservasi resmi terhubung otomatis ke <strong>nomor rujukan</strong> pasien. Tempat tidur <strong>belum dikunci</strong> sebelum diperiksa dan disetujui Petugas Rumah Bahim.</div>' +
+          '<div class="field"><label>Nomor Rujukan Pasien <span class="req">*</span></label><select id="rvRuj">' + rujOpts + '</select></div>' +
           '<div class="form-grid cols-2">' +
-            '<div class="field"><label>Tanggal Rencana Masuk</label><input id="rvIn" type="date" value="' + today + '"></div>' +
+            '<div class="field"><label>Perkiraan Tanggal &amp; Waktu Kedatangan (WIT) <span class="req">*</span></label><input id="rvDatang" type="datetime-local" value="' + nowLocal + '"></div>' +
             '<div class="field"><label>Tanggal Rencana Keluar</label><input id="rvOut" type="date" value="' + today + '"></div>' +
           '</div>' +
-          '<div class="field"><label>Catatan</label><textarea id="rvCat" placeholder="Jumlah pendamping atau kebutuhan khusus"></textarea></div>' +
+          '<div class="form-grid cols-2">' +
+            '<div class="field"><label>Jumlah Tempat Tidur Dibutuhkan <span class="req">*</span></label><input id="rvJmlBed" type="number" min="1" value="1"></div>' +
+            '<div class="field"><label>Jumlah Pendamping</label><input id="rvPendamping" type="number" min="0" value="1"></div>' +
+          '</div>' +
+          '<div class="field"><label>Kebutuhan Kamar / Fasilitas</label><input id="rvFasilitas" type="text" placeholder="Contoh: Dekat kamar mandi, bed lantai bawah"></div>' +
+          '<div class="field"><label>Catatan Tambahan</label><textarea id="rvCat" placeholder="Informasi koordinasi tambahan (non-sensitif)"></textarea></div>' +
+          '<div class="field"><label>Nama Petugas Pengaju</label><input type="text" value="' + esc(state.user ? state.user.nama_lengkap : '') + '" readonly style="background:#F8FAFC;"></div>' +
         '</form>';
         var foot = '<button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>' +
+          '<button type="button" id="btnDraftRes" class="btn btn-navy">Simpan Draft</button>' +
           '<button type="button" id="btnSaveRes" class="btn btn-primary">Ajukan Reservasi</button>';
-        openModal('Ajukan Reservasi Rumah Bahim', body, foot, false);
+        openModal('Pengajuan Reservasi Resmi Rumah Bahim', body, foot, false);
 
-        document.getElementById('btnSaveRes').addEventListener('click', function () {
-          var btn = this; btn.disabled = true;
+        function submitRes(modeSimpan, btn) {
+          var dtVal = document.getElementById('rvDatang').value;
+          var tglIn = dtVal ? dtVal.substring(0, 10) : '';
+          var waktuFormatted = dtVal ? dtVal.replace('T', ' ') : '';
+          btn.disabled = true;
           callApi('createBahimReservation', {
             rujukan_uuid: document.getElementById('rvRuj').value,
-            bed_uuid: document.getElementById('rvBed').value,
-            tgl_rencana_masuk: document.getElementById('rvIn').value,
-            tgl_rencana_keluar: document.getElementById('rvOut').value,
-            catatan: document.getElementById('rvCat').value.trim()
+            waktu_perkiraan_datang: waktuFormatted,
+            tgl_rencana_masuk: tglIn,
+            tgl_rencana_keluar: document.getElementById('rvOut').value || tglIn,
+            jumlah_bed: document.getElementById('rvJmlBed').value || '1',
+            jumlah_pendamping: document.getElementById('rvPendamping').value || '0',
+            kebutuhan_fasilitas: document.getElementById('rvFasilitas').value.trim(),
+            catatan: document.getElementById('rvCat').value.trim(),
+            mode_simpan: modeSimpan
           }).then(function (r) {
             btn.disabled = false;
-            if (!r || !r.ok) { toast((r && r.message) || 'Gagal reservasi.', 'error'); return; }
+            if (!r || !r.ok) { toast((r && r.message) || 'Gagal menyimpan reservasi.', 'error'); return; }
             closeModal();
             toast(r.message, '');
-            loadBahimView();
+            if (state.route === 'bahim') loadBahimView();
+            else if (state.route === 'detail' && state.selectedReferralId) loadReferralV2Panels(state.selectedReferralId);
+            if (state.user && state.user.role === 'PETUGAS') loadPetugasBahimSummaryOnline();
           }).catch(function (err) { btn.disabled = false; toast(err.message, 'error'); });
-        });
+        }
+
+        document.getElementById('btnDraftRes').addEventListener('click', function () { submitRes('DRAFT', this); });
+        document.getElementById('btnSaveRes').addEventListener('click', function () { submitRes('AJUKAN', this); });
       }
 
       function handleBahimActionClick(act, id) {
+        var resList = (state.bahimData && state.bahimData.reservations) || [];
+        var rv = null;
+        for (var i = 0; i < resList.length; i++) if (resList[i].reservasi_uuid === id) { rv = resList[i]; break; }
+
+        if (act === 'SETUJUI' || act === 'SIAPKAN_BED') {
+          var beds = (state.bahimData && state.bahimData.beds) || [];
+          var availHtml = '';
+          var selectedSet = (rv && rv.bed_uuids) || [];
+          for (var b = 0; b < beds.length; b++) {
+            var bd = beds[b];
+            if (bd.status_bed === 'TIDAK_TERPAKAI') continue;
+            var isChk = selectedSet.indexOf(bd.bed_uuid) !== -1;
+            availHtml += '<label style="display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;cursor:pointer;">' +
+              '<input type="checkbox" class="bh-bed-chk" value="' + esc(bd.bed_uuid) + '"' + (isChk ? ' checked' : '') + '>' +
+              '<span><strong>' + esc(bd.nama_kamar + ' - Bed ' + bd.nomor_bed) + '</strong> <span class="badge badge-' + (bd.status_bed === 'TERSEDIA' ? 'green' : (bd.status_bed === 'DIPESAN' ? 'amber' : 'red')) + '">' + esc(niceStatus(bd.status_bed)) + '</span></span>' +
+            '</label>';
+          }
+          if (!availHtml) {
+            toast('Belum ada kamar/bed yang dapat dipilih. Tambahkan lewat tombol + Tambah Bed terlebih dahulu.', 'warn');
+            return;
+          }
+          var title = act === 'SIAPKAN_BED' ? 'Tandai Bed Disiapkan' : 'Setujui Reservasi & Pilih Bed';
+          var body = '<div class="form-grid">' +
+            (rv ? '<div style="font-size:12px;color:var(--muted);">Rujukan <strong>' + esc(rv.no_rujukan) + '</strong> membutuhkan <strong>' + esc(rv.jumlah_bed || '1') + ' bed</strong> (' + esc(rv.tgl_rencana_masuk) + ' s/d ' + esc(rv.tgl_rencana_keluar) + ').</div>' : '') +
+            '<div class="field"><label>Pilih Kamar &amp; Nomor Bed (Wajib) <span class="req">*</span></label><div style="display:grid;gap:6px;max-height:220px;overflow:auto;">' + availHtml + '</div></div>' +
+            '<div class="field"><label>Catatan Persetujuan / Alternatif</label><textarea id="bhAltOk" placeholder="Opsional: lokasi kamar atau instruksi kedatangan"></textarea></div>' +
+          '</div>';
+          var foot = '<button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>' +
+            '<button type="button" id="btnDoBhApprove" class="btn btn-primary">Simpan Konfirmasi</button>';
+          openModal(title, body, foot, false);
+          document.getElementById('btnDoBhApprove').addEventListener('click', function () {
+            var chks = document.querySelectorAll('.bh-bed-chk:checked');
+            var bedUuids = [];
+            for (var c = 0; c < chks.length; c++) bedUuids.push(chks[c].value);
+            if (bedUuids.length === 0) {
+              toast('Wajib memilih minimal 1 kamar & nomor bed.', 'error');
+              return;
+            }
+            var btn = this; btn.disabled = true;
+            callApi('actBahimReservation', {
+              reservasi_uuid: id,
+              action_type: act,
+              bed_uuids: bedUuids,
+              catatan_alternatif: document.getElementById('bhAltOk').value.trim()
+            }).then(function (r) {
+              btn.disabled = false;
+              if (!r || !r.ok) { toast((r && r.message) || 'Gagal menyetujui.', 'error'); return; }
+              closeModal();
+              toast(r.message, '');
+              loadBahimView();
+            }).catch(function (err) { btn.disabled = false; toast(err.message, 'error'); });
+          });
+          return;
+        }
+
+        if (act === 'MENUNGGU_BED') {
+          openModal('Menunggu Ketersediaan Bed',
+            '<div class="form-grid"><div class="field"><label>Catatan / Alternatif untuk Petugas Rujukan</label><textarea id="bhWaitAlt" placeholder="Contoh: Bed penuh, perkiraan kosong pukul 18.00 WIT atau tersedia alternatif ruang tunggu..."></textarea></div></div>',
+            '<button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>' +
+            '<button type="button" id="btnDoBhWait" class="btn btn-navy">Simpan Status</button>', false);
+          document.getElementById('btnDoBhWait').addEventListener('click', function () {
+            var btn = this; btn.disabled = true;
+            callApi('actBahimReservation', {
+              reservasi_uuid: id,
+              action_type: 'MENUNGGU_BED',
+              catatan_alternatif: document.getElementById('bhWaitAlt').value.trim()
+            }).then(function (r) {
+              btn.disabled = false;
+              closeModal();
+              if (!r || !r.ok) { toast((r && r.message) || 'Gagal.', 'error'); return; }
+              toast(r.message, '');
+              loadBahimView();
+            }).catch(function (err) { btn.disabled = false; toast(err.message, 'error'); });
+          });
+          return;
+        }
+
         if (act === 'TOLAK') {
           openModal('Tolak Reservasi Rumah Bahim',
-            '<div class="field"><label>Alasan Penolakan <span class="req">*</span></label><textarea id="bhTolak"></textarea></div>',
+            '<div class="form-grid">' +
+              '<div class="field"><label>Alasan Penolakan <span class="req">*</span></label><textarea id="bhTolak" placeholder="Wajib diisi"></textarea></div>' +
+              '<div class="field"><label>Catatan Alternatif (Opsional)</label><textarea id="bhTolakAlt" placeholder="Contoh: Rekomendasi rumah singgah lain / perkiraan waktu kosong"></textarea></div>' +
+            '</div>',
             '<button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>' +
             '<button type="button" id="btnDoBhTolak" class="btn btn-danger">Tolak Reservasi</button>', false);
           document.getElementById('btnDoBhTolak').addEventListener('click', function () {
             var al = document.getElementById('bhTolak').value.trim();
             if (!al) { toast('Alasan penolakan wajib diisi.', 'error'); return; }
-            callApi('actBahimReservation', { reservasi_uuid: id, action_type: 'TOLAK', alasan_tolak: al }).then(function (r) {
+            var btn = this; btn.disabled = true;
+            callApi('actBahimReservation', {
+              reservasi_uuid: id,
+              action_type: 'TOLAK',
+              alasan_tolak: al,
+              catatan_alternatif: document.getElementById('bhTolakAlt').value.trim()
+            }).then(function (r) {
+              btn.disabled = false;
               closeModal();
               if (!r || !r.ok) { toast((r && r.message) || 'Gagal.', 'error'); return; }
               toast(r.message, '');
               loadBahimView();
-            }).catch(function (err) { toast(err.message, 'error'); });
+            }).catch(function (err) { btn.disabled = false; toast(err.message, 'error'); });
           });
           return;
         }
+
+        if (act === 'CHECK_OUT') {
+          openModal('Konfirmasi Pasien Check-out',
+            '<div class="form-grid"><div class="field"><label>Status Bed Setelah Check-out</label><select id="bhPostBed">' +
+              '<option value="TERSEDIA">Langsung Tersedia (Siap Digunakan)</option>' +
+              '<option value="TIDAK_TERPAKAI">Tidak Dapat Digunakan Sementara (Perlu Dibersihkan / Perbaikan)</option>' +
+            '</select></div></div>',
+            '<button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>' +
+            '<button type="button" id="btnDoBhOut" class="btn btn-navy">Selesaikan Check-out</button>', false);
+          document.getElementById('btnDoBhOut').addEventListener('click', function () {
+            var btn = this; btn.disabled = true;
+            callApi('actBahimReservation', {
+              reservasi_uuid: id,
+              action_type: 'CHECK_OUT',
+              post_bed_status: document.getElementById('bhPostBed').value
+            }).then(function (r) {
+              btn.disabled = false;
+              closeModal();
+              if (!r || !r.ok) { toast((r && r.message) || 'Gagal.', 'error'); return; }
+              toast(r.message, '');
+              loadBahimView();
+            }).catch(function (err) { btn.disabled = false; toast(err.message, 'error'); });
+          });
+          return;
+        }
+
         callApi('actBahimReservation', { reservasi_uuid: id, action_type: act }).then(function (r) {
           if (!r || !r.ok) { toast((r && r.message) || 'Gagal.', 'error'); return; }
           toast(r.message, '');
@@ -4927,7 +5931,10 @@
       function loadOperationalAlertsOnline() {
         if (!state.online) return;
         callApi('getOperationalAlerts', {}).then(function (res) {
-          if (res && res.ok) state.operationalAlerts = res.alerts || [];
+          if (res && res.ok) {
+            state.operationalAlerts = res.alerts || [];
+            if (state.route === 'dashboard') renderCurrentView();
+          }
         }).catch(function () {});
       }
 

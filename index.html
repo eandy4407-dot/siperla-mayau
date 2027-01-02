@@ -95,15 +95,37 @@
     .login-body { padding: 20px 22px 22px; }
 
     .portal-switch {
-      display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px;
       background: var(--navy-soft);
       padding: 4px; border-radius: 10px; margin-bottom: 16px;
     }
     .portal-btn {
       border: 0; background: transparent; color: var(--muted);
-      padding: 10px 8px; border-radius: 8px; font-weight: 700; font-size: 13px;
-      cursor: pointer; transition: all 0.2s ease;
+      padding: 9px 6px; border-radius: 8px; font-weight: 700; font-size: 11.5px;
+      cursor: pointer; transition: all 0.2s ease; line-height: 1.25;
     }
+    .fleet-map-box {
+      width: 100%; height: 380px; border-radius: 12px;
+      border: 1.5px solid var(--line-strong); background: #E6F0F8;
+      overflow: hidden; position: relative;
+    }
+    .bed-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    @media (min-width: 640px) { .bed-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (min-width: 960px) { .bed-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+    .bed-card {
+      border: 1.5px solid var(--line); border-radius: 10px; padding: 11px; background: var(--white);
+    }
+    .bed-card.st-TERSEDIA { border-top: 4px solid var(--green); }
+    .bed-card.st-DIPESAN { border-top: 4px solid var(--amber); }
+    .bed-card.st-DITEMPATI { border-top: 4px solid var(--red); }
+    .bed-card.st-TIDAK_TERPAKAI { border-top: 4px solid #64748B; background: #F8FAFC; }
+    .gps-box {
+      border: 1.5px solid var(--line); border-radius: 11px; padding: 13px; background: #F8FBFE;
+    }
+    .wa-btn {
+      background: #128C7E; color: #FFFFFF; border: 0;
+    }
+    .wa-btn:hover:not(:disabled) { background: #0E7065; }
     .portal-btn.active {
       background: var(--navy); color: var(--white);
       box-shadow: 0 2px 6px rgba(15, 41, 66, 0.22);
@@ -571,7 +593,8 @@
 
         <div class="portal-switch" role="tablist">
           <button type="button" class="portal-btn active" id="tabPortalPetugas" data-portal="PETUGAS">Portal Petugas</button>
-          <button type="button" class="portal-btn" id="tabPortalDokter" data-portal="DOKTER">Portal Dokter / Admin</button>
+          <button type="button" class="portal-btn" id="tabPortalDokter" data-portal="DOKTER">Dokter / Admin</button>
+          <button type="button" class="portal-btn" id="tabPortalDriver" data-portal="DRIVER_BAHIM">Driver / Bahim</button>
         </div>
 
         <div id="loginOfflineNote" class="status-strip offline hidden">
@@ -706,7 +729,7 @@
       var DEFAULT_API_URL = '';
       var LS_API_KEY = 'SIPERLA_API_URL_V1';
       var DB_NAME = 'SIPERLA_MAYAU_DB';
-      var DB_VERSION = 1;
+      var DB_VERSION = 2;
       var SYNC_INTERVAL_MS = 25000;
       var DOCTOR_REFRESH_MS = 20000;
 
@@ -883,7 +906,8 @@
               { name: 'actions', key: 'tindakan_uuid' },
               { name: 'instructions', key: 'instruksi_uuid' },
               { name: 'handovers', key: 'serah_terima_uuid' },
-              { name: 'syncQueue', key: 'clientUuid' }
+              { name: 'syncQueue', key: 'clientUuid' },
+              { name: 'gpsQueue', key: 'gps_uuid' }
             ];
             for (var i = 0; i < stores.length; i++) {
               if (!db.objectStoreNames.contains(stores[i].name)) {
@@ -1493,15 +1517,35 @@
             { id: 'dashboard', label: 'Dashboard', icon: 'dashboard', primary: true },
             { id: 'register', label: 'Rujukan Baru', icon: 'plus', primary: true },
             { id: 'history', label: 'Riwayat & Pantau', icon: 'ship', primary: true },
-            { id: 'instructions', label: 'Instruksi Dokter', icon: 'message', badge: pendingInstr, primary: true },
+            { id: 'fleetmap', label: 'Peta GPS', icon: 'pulse', primary: true },
+            { id: 'bahim', label: 'Rumah Bahim', icon: 'clipboard', primary: false },
+            { id: 'instructions', label: 'Instruksi Dokter', icon: 'message', badge: pendingInstr, primary: false },
+            { id: 'reports', label: 'Laporan', icon: 'print', primary: false },
             { id: 'sync', label: 'Sinkronisasi', icon: 'sync', badge: pendingSync, primary: false }
+          ];
+        }
+
+        if (state.user && (state.user.role === 'DRIVER_LAUT' || state.user.role === 'DRIVER_PSC')) {
+          return [
+            { id: 'driver', label: 'Tugas Saya', icon: 'ship', primary: true },
+            { id: 'sync', label: 'Sinkronisasi', icon: 'sync', badge: pendingSync, primary: true }
+          ];
+        }
+
+        if (state.user && state.user.role === 'PETUGAS_BAHIM') {
+          return [
+            { id: 'bahim', label: 'Rumah Bahim', icon: 'clipboard', primary: true },
+            { id: 'sync', label: 'Status Perangkat', icon: 'sync', primary: true }
           ];
         }
 
         var docMenu = [
           { id: 'dashboard', label: 'Dashboard Dokter', icon: 'dashboard', primary: true },
+          { id: 'fleetmap', label: 'Peta GPS', icon: 'pulse', primary: true },
+          { id: 'bahim', label: 'Rumah Bahim', icon: 'clipboard', primary: false },
           { id: 'instructions', label: 'Instruksi Dokter', icon: 'message', badge: pendingInstr, primary: true },
-          { id: 'clinical', label: 'Ambang Klinis', icon: 'alert', primary: true },
+          { id: 'clinical', label: 'Ambang Klinis', icon: 'alert', primary: false },
+          { id: 'reports', label: 'Laporan', icon: 'print', primary: false },
           { id: 'audit', label: 'Audit Log', icon: 'shield', primary: false }
         ];
         if (state.user && state.user.role === 'ADMIN') {
@@ -1547,6 +1591,9 @@
       function roleLabel(role) {
         if (role === 'DOKTER') return 'Dokter BLUD Puskesmas Mayau';
         if (role === 'ADMIN') return 'Administrator Sistem';
+        if (role === 'DRIVER_LAUT') return 'Driver Ambulans Laut';
+        if (role === 'DRIVER_PSC') return 'Driver Ambulans PSC';
+        if (role === 'PETUGAS_BAHIM') return 'Petugas Rumah Bahim';
         return 'Petugas Perujuk';
       }
 
@@ -1628,6 +1675,26 @@
           subEl.textContent = 'Struktur Google Sheets';
           container.innerHTML = '<div class="card"><div class="card-body">Memeriksa struktur database...</div></div>';
           loadDatabaseCheckView();
+        } else if (state.route === 'driver') {
+          titleEl.textContent = state.user.role === 'DRIVER_LAUT' ? 'Driver Ambulans Laut' : 'Driver Ambulans PSC';
+          subEl.textContent = 'Penugasan & Pelacakan GPS';
+          container.innerHTML = '<div class="card"><div class="card-body">Memuat tugas Anda...</div></div>';
+          loadDriverDashboardView();
+        } else if (state.route === 'fleetmap') {
+          titleEl.textContent = 'Peta GPS Ambulans';
+          subEl.textContent = 'Ambulans Laut & Ambulans PSC';
+          container.innerHTML = '<div class="card"><div class="card-body">Memuat data peta GPS...</div></div>';
+          loadFleetMapView();
+        } else if (state.route === 'bahim') {
+          titleEl.textContent = 'Rumah Bahim';
+          subEl.textContent = 'Kamar, Tempat Tidur & Reservasi';
+          container.innerHTML = '<div class="card"><div class="card-body">Memuat data Rumah Bahim...</div></div>';
+          loadBahimView();
+        } else if (state.route === 'reports') {
+          titleEl.textContent = 'Laporan & Rekapitulasi';
+          subEl.textContent = 'Filter, PDF & Excel/CSV';
+          container.innerHTML = viewReportsShell();
+          loadReportData();
         }
       }
 
@@ -1839,6 +1906,19 @@
           '<div class="kpi-card accent-green"><span class="kpi-label">' + ICONS.check + 'Selesai</span><span class="kpi-val">' + done + '</span><span class="kpi-sub">Sudah diserahterimakan</span></div>' +
         '</div>';
 
+        if ((state.operationalAlerts || []).length > 0) {
+          html += '<div class="card" style="border-left:4px solid var(--amber);"><div class="card-head"><h3>' + ICONS.alert + 'Peringatan Operasional &amp; Tindak Lanjut (' + state.operationalAlerts.length + ')</h3><button type="button" class="btn btn-outline btn-sm" data-nav="fleetmap">Peta GPS</button></div><div class="card-body">';
+          var maxAl = Math.min(state.operationalAlerts.length, 6);
+          for (var ai = 0; ai < maxAl; ai++) {
+            var al = state.operationalAlerts[ai];
+            html += '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid var(--line);">' +
+              '<span><span class="badge badge-' + (al.level === 'TINGGI' ? 'red' : (al.level === 'SEDANG' ? 'amber' : 'gray')) + '">' + esc(al.level) + '</span> <strong>' + esc(al.no_rujukan) + '</strong> &mdash; ' + esc(al.pesan) + '</span>' +
+              (al.hp_wa ? '<button type="button" class="btn wa-btn btn-sm" style="min-height:28px;" data-wa-phone="' + esc(al.hp_wa) + '" data-wa-name="' + esc(al.nama_wa || '') + '" data-wa-msg="' + esc('Pengingat SIPERLA (' + al.no_rujukan + '): ' + al.pesan + ' Mohon segera buka aplikasi SIPERLA.') + '" data-wa-jenis="WA_REMINDER" data-wa-ruj="' + esc(al.rujukan_uuid) + '" data-wa-noruj="' + esc(al.no_rujukan) + '">Ingatkan WA</button>' : '') +
+            '</div>';
+          }
+          html += '</div></div>';
+        }
+
         html += '<div class="card"><div class="card-head"><h3>' + ICONS.pulse + 'Daftar Pasien Rujukan</h3>' +
           '<div class="toolbar">' +
             '<input type="search" class="search-input" id="searchInput" placeholder="Cari pasien, RM, diagnosis, kapal..." value="' + esc(state.searchQuery) + '">' +
@@ -1896,7 +1976,16 @@
                 '<div class="field"><label for="pKelurahan">Kelurahan</label><input id="pKelurahan" type="text" placeholder="Contoh: Mayau / Batang Dua"></div>' +
                 '<div class="field" style="grid-column:1 / -1;"><label for="pAlamat">Alamat Lengkap</label><input id="pAlamat" type="text" placeholder="Alamat domisili pasien"></div>' +
                 '<div class="field"><label for="pKeluarga">Nama Keluarga / Pendamping</label><input id="pKeluarga" type="text" placeholder="Nama penanggung jawab"></div>' +
-                '<div class="field"><label for="pTelp">Nomor Telepon Keluarga</label><input id="pTelp" type="tel" placeholder="08xxxxxxxxxx"></div>' +
+                '<div class="field"><label for="pTelp">Nomor Telepon Keluarga / Pendamping</label><input id="pTelp" type="tel" placeholder="08xxxxxxxxxx"></div>' +
+                '<div class="field"><label for="pTelpPasien">Nomor Telepon Pasien</label><input id="pTelpPasien" type="tel" placeholder="08xxxxxxxxxx (opsional)"></div>' +
+                '<div class="field"><label for="pPembiayaan">Jenis Pembiayaan <span class="req">*</span></label>' +
+                  '<select id="pPembiayaan"><option value="UMUM">Umum</option><option value="BPJS">BPJS</option></select></div>' +
+                '<div id="bpjsFieldsWrap" class="form-grid cols-2 hidden" style="grid-column:1 / -1;background:var(--green-soft);padding:12px;border-radius:10px;border:1px solid #B7DFCF;">' +
+                  '<div class="field"><label for="pNoBpjs">Nomor Kartu BPJS <span class="req">*</span></label><input id="pNoBpjs" type="text" inputmode="numeric" placeholder="13 digit nomor kartu BPJS"></div>' +
+                  '<div class="field"><label for="pStatusBpjs">Status Kepesertaan BPJS <span class="req">*</span></label>' +
+                    '<select id="pStatusBpjs"><option value="">-- Pilih Status --</option><option value="Aktif - PBI">Aktif - PBI</option><option value="Aktif - Mandiri">Aktif - Mandiri</option><option value="Aktif - PPU">Aktif - PPU</option><option value="Tidak Aktif / Menunggak">Tidak Aktif / Menunggak</option></select></div>' +
+                  '<div class="field" style="grid-column:1 / -1;"><label for="pInfoBpjs">Informasi Tambahan BPJS (opsional)</label><input id="pInfoBpjs" type="text" placeholder="Faskes tingkat 1, kelas, atau catatan administrasi"></div>' +
+                '</div>' +
               '</div>' +
               '<div style="margin-top:16px;display:flex;justify-content:flex-end;">' +
                 '<button type="button" class="btn btn-navy btn-lg" data-regtab="2">Lanjut: Info Rujukan &rarr;</button>' +
@@ -1919,6 +2008,11 @@
                 '<div class="field"><label for="rKapal">Nama Kapal</label><input id="rKapal" type="text" placeholder="Nama kapal / speedboat"></div>' +
                 '<div class="field"><label for="rBerangkat">Waktu Keberangkatan (WIT)</label><input id="rBerangkat" type="datetime-local" value="' + nowLocal + '"></div>' +
                 '<div class="field"><label for="rEstimasi">Estimasi Waktu Tiba (WIT)</label><input id="rEstimasi" type="datetime-local"></div>' +
+                '<div class="field"><label for="rRute">Rute Perjalanan</label>' +
+                  '<select id="rRute"><option value="MAYAU_TERNATE">Mayau &rarr; Ternate</option><option value="TERNATE_MAYAU">Ternate &rarr; Mayau</option></select></div>' +
+                '<div class="field"><label for="rPelabuhan">Pelabuhan Penjemputan PSC</label><input id="rPelabuhan" type="text" placeholder="Contoh: Pelabuhan Bastiong / Ahmad Yani Ternate"></div>' +
+                '<div class="field"><label for="rTujuanPsc">Tujuan Pengantaran PSC</label><input id="rTujuanPsc" type="text" placeholder="Rumah Sakit / Rumah Bahim"></div>' +
+                '<div class="field"><label for="rCatatanMedis">Catatan Medis (sesuai kewenangan)</label><input id="rCatatanMedis" type="text" placeholder="Catatan klinis tambahan (tidak dikirim ke WA)"></div>' +
               '</div>' +
               '<div style="margin-top:16px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
                 '<button type="button" class="btn btn-outline" data-regtab="1">&larr; Kembali</button>' +
@@ -1954,6 +2048,14 @@
           dobEl.addEventListener('change', function () {
             var u = calcAge(dobEl.value);
             if (u !== '') document.getElementById('pUmur').value = u;
+          });
+        }
+        var pembiayaanEl = document.getElementById('pPembiayaan');
+        var bpjsWrap = document.getElementById('bpjsFieldsWrap');
+        if (pembiayaanEl && bpjsWrap) {
+          pembiayaanEl.addEventListener('change', function () {
+            if (pembiayaanEl.value === 'BPJS') bpjsWrap.classList.remove('hidden');
+            else bpjsWrap.classList.add('hidden');
           });
         }
         var form = document.getElementById('registerReferralForm');
@@ -1998,6 +2100,16 @@
           return;
         }
 
+        var pembiayaan = document.getElementById('pPembiayaan').value || 'UMUM';
+        var noBpjs = pembiayaan === 'BPJS' ? document.getElementById('pNoBpjs').value.replace(/[^\d]/g, '') : '';
+        var statusBpjs = pembiayaan === 'BPJS' ? document.getElementById('pStatusBpjs').value : '';
+        var infoBpjs = pembiayaan === 'BPJS' ? document.getElementById('pInfoBpjs').value.trim() : '';
+        if (pembiayaan === 'BPJS' && (!noBpjs || !statusBpjs)) {
+          switchRegTab(1);
+          toast('Untuk pasien BPJS, nomor kartu BPJS dan status kepesertaan wajib diisi.', 'error');
+          return;
+        }
+
         var btn = document.getElementById('btnSubmitRegister');
         btn.disabled = true;
 
@@ -2020,6 +2132,11 @@
           kelurahan: document.getElementById('pKelurahan').value.trim(),
           nama_keluarga: document.getElementById('pKeluarga').value.trim(),
           telp_keluarga: document.getElementById('pTelp').value.trim(),
+          telp_pasien: document.getElementById('pTelpPasien').value.trim(),
+          jenis_pembiayaan: pembiayaan,
+          no_bpjs: noBpjs,
+          status_kepesertaan_bpjs: statusBpjs,
+          info_bpjs_tambahan: infoBpjs,
           device_timestamp: now
         };
         var rujukanData = {
@@ -2040,6 +2157,10 @@
           nama_kapal: document.getElementById('rKapal').value.trim(),
           waktu_keberangkatan: fromDatetimeLocalValue(document.getElementById('rBerangkat').value),
           estimasi_tiba: document.getElementById('rEstimasi').value ? fromDatetimeLocalValue(document.getElementById('rEstimasi').value) : '',
+          rute_perjalanan: document.getElementById('rRute').value,
+          pelabuhan_jemput: document.getElementById('rPelabuhan').value.trim(),
+          tujuan_antar_psc: document.getElementById('rTujuanPsc').value.trim() || tujuan,
+          catatan_medis: document.getElementById('rCatatanMedis').value.trim(),
           awal_td: document.getElementById('aTd').value.trim(),
           awal_nadi: document.getElementById('aNadi').value.trim(),
           awal_rr: document.getElementById('aRr').value.trim(),
@@ -2243,7 +2364,10 @@
                 }
               }
               Promise.all(saves).then(function () {
-                if (state.route === 'detail' && state.selectedReferralId === rujUuid) renderCurrentView();
+                if (state.route === 'detail' && state.selectedReferralId === rujUuid) {
+                  renderCurrentView();
+                  loadReferralV2Panels(rujUuid);
+                }
               });
             });
           }).catch(function () {});
@@ -2419,6 +2543,7 @@
         if (isDoctor) {
           html += '<button type="button" class="btn btn-primary" data-send-instr="' + esc(r.rujukan_uuid) + '">' + ICONS.message + 'Kirim Instruksi Dokter</button>';
         }
+        html += '<button type="button" class="btn btn-outline" data-edit-ref="' + esc(r.rujukan_uuid) + '">Edit Pasien &amp; Rujukan</button>';
         html += '</div>';
 
         // Status peringatan klinis
@@ -2436,6 +2561,11 @@
             '<div class="kv-item"><span>Tgl Lahir / Umur / JK</span><strong>' + esc((p.tanggal_lahir || '-') + ' / ' + (p.umur_tahun || '-') + ' th / ' + (p.jenis_kelamin || '-')) + '</strong></div>' +
             '<div class="kv-item"><span>Alamat / Kelurahan</span><strong>' + esc((p.alamat || '-') + (p.kelurahan ? ', ' + p.kelurahan : '')) + '</strong></div>' +
             '<div class="kv-item"><span>Keluarga / Telepon</span><strong>' + esc((p.nama_keluarga || '-') + (p.telp_keluarga ? ' (' + p.telp_keluarga + ')' : '')) + '</strong></div>' +
+            '<div class="kv-item"><span>Telepon Pasien</span><strong>' + esc(p.telp_pasien || '-') + '</strong></div>' +
+            '<div class="kv-item"><span>Pembiayaan</span><strong>' + esc((p.jenis_pembiayaan || 'UMUM') + (p.jenis_pembiayaan === 'BPJS' ? ' — ' + (p.no_bpjs || '-') + ' (' + (p.status_kepesertaan_bpjs || '-') + ')' : '')) + '</strong></div>' +
+            '<div class="kv-item"><span>Rute / Pelabuhan Jemput</span><strong>' + esc((r.rute_perjalanan === 'TERNATE_MAYAU' ? 'Ternate → Mayau' : 'Mayau → Ternate') + (r.pelabuhan_jemput ? ' • ' + r.pelabuhan_jemput : '')) + '</strong></div>' +
+            '<div class="kv-item"><span>Tujuan Pengantaran PSC</span><strong>' + esc(r.tujuan_antar_psc || r.faskes_tujuan || '-') + '</strong></div>' +
+            '<div class="kv-item"><span>Catatan Medis</span><strong>' + esc(r.catatan_medis || '-') + '</strong></div>' +
             '<div class="kv-item"><span>Faskes Asal &rarr; Tujuan</span><strong>' + esc((r.faskes_asal || '-') + ' → ' + (r.faskes_tujuan || '-')) + '</strong></div>' +
             '<div class="kv-item"><span>Diagnosis</span><strong>' + esc(r.diagnosis || '-') + '</strong></div>' +
             '<div class="kv-item"><span>Alasan / Keluhan Utama</span><strong>' + esc((r.alasan_rujukan || '-') + (r.keluhan_utama ? ' | ' + r.keluhan_utama : '')) + '</strong></div>' +
@@ -2531,7 +2661,7 @@
             '</div></div></div>';
         }
 
-        return html;
+        return html + '<div id="v2DetailPanels" class="no-print"></div>';
       }
 
       /* ======================================================================
@@ -2842,7 +2972,27 @@
         var r = d.rujukan || {};
         var mons = d.monitorings || [];
         var acts = d.actions || [];
+        var instrs = d.instructions || [];
         var st = d.serah_terima;
+
+        var rulesByKey = {};
+        var cfgList = d.clinical_config || state.clinicalConfig || [];
+        for (var ci = 0; ci < cfgList.length; ci++) rulesByKey[cfgList[ci].parameter_key] = cfgList[ci];
+        var bpInit = String(r.awal_td || '').match(/^(\d{2,3})\s*\/\s*(\d{2,3})$/);
+        var pts = [{ label: 'Awal', sys: bpInit ? bpInit[1] : '', dia: bpInit ? bpInit[2] : '', nadi: r.awal_nadi || '', rr: r.awal_rr || '', suhu: r.awal_suhu || '', spo2: r.awal_spo2 || '' }];
+        for (var pi = 0; pi < mons.length; pi++) {
+          var mm = mons[pi];
+          pts.push({ label: String(mm.waktu_pemeriksaan || '').substring(11, 16) || ('#' + (pi + 1)), sys: mm.td_sistolik || '', dia: mm.td_diastolik || '', nadi: mm.denyut_nadi || '', rr: mm.frekuensi_napas || '', suhu: mm.suhu_tubuh || '', spo2: mm.spo2 || '' });
+        }
+        var instrHtml = '';
+        if (instrs.length > 0) {
+          instrHtml = '<h4 style="margin:12px 0 6px;color:var(--navy);">Instruksi Dokter</h4><table><thead><tr><th>Waktu</th><th>Dokter</th><th>Prioritas</th><th>Isi Instruksi</th><th>Status</th></tr></thead><tbody>';
+          for (var ii = 0; ii < instrs.length; ii++) {
+            var ix = instrs[ii];
+            instrHtml += '<tr><td>' + esc(ix.waktu_instruksi) + '</td><td>' + esc(ix.dokter_nama) + '</td><td>' + esc(ix.prioritas) + '</td><td>' + esc(ix.isi_instruksi) + '</td><td>' + esc(ix.status_instruksi) + (ix.waktu_konfirmasi ? '<br>' + esc(ix.waktu_konfirmasi) : '') + '</td></tr>';
+          }
+          instrHtml += '</tbody></table>';
+        }
 
         var rowsHtml = '';
         rowsHtml += '<tr><td><strong>Awal</strong></td><td>' + esc(r.tgl_jam_rujukan || '-') + '</td><td>' + esc(r.awal_td || '-') + '</td><td>' + esc(r.awal_nadi || '-') + '</td><td>' + esc(r.awal_rr || '-') + '</td><td>' + esc(r.awal_suhu || '-') + '</td><td>' + esc(r.awal_spo2 || '-') + '</td><td>' + esc(r.awal_kesadaran || '-') + '</td><td>' + esc((r.awal_tindakan || '') + (r.awal_obat ? ' | Obat: ' + r.awal_obat : '')) + '</td></tr>';
@@ -2860,12 +3010,18 @@
             '<tr><td style="width:22%;"><strong>No. Rujukan</strong></td><td>' + esc(r.no_rujukan || '-') + '</td><td style="width:22%;"><strong>No. Registrasi / RM</strong></td><td>' + esc((p.no_registrasi || '-') + ' / ' + (p.no_rm || '-')) + '</td></tr>' +
             '<tr><td><strong>Nama Pasien</strong></td><td>' + esc(p.nama_lengkap || '-') + '</td><td><strong>NIK</strong></td><td>' + esc(p.nik || p.nik_masked || '-') + '</td></tr>' +
             '<tr><td><strong>Tgl Lahir / JK</strong></td><td>' + esc((p.tanggal_lahir || '-') + ' (' + (p.umur_tahun || '-') + ' th) / ' + (p.jenis_kelamin || '-')) + '</td><td><strong>Keluarga / Telp</strong></td><td>' + esc((p.nama_keluarga || '-') + ' / ' + (p.telp_keluarga || '-')) + '</td></tr>' +
+            '<tr><td><strong>Pembiayaan</strong></td><td>' + esc((p.jenis_pembiayaan || 'UMUM') + (p.jenis_pembiayaan === 'BPJS' ? ' — ' + (p.no_bpjs || '-') + ' (' + (p.status_kepesertaan_bpjs || '-') + ')' : '')) + '</td><td><strong>Rute</strong></td><td>' + esc(r.rute_perjalanan === 'TERNATE_MAYAU' ? 'Ternate → Mayau' : 'Mayau → Ternate') + '</td></tr>' +
             '<tr><td><strong>Asal &rarr; Tujuan</strong></td><td>' + esc((r.faskes_asal || '-') + ' → ' + (r.faskes_tujuan || '-')) + '</td><td><strong>Kapal / Berangkat</strong></td><td>' + esc((r.nama_kapal || '-') + ' / ' + (r.waktu_keberangkatan || '-')) + '</td></tr>' +
             '<tr><td><strong>Diagnosis</strong></td><td colspan="3">' + esc(r.diagnosis || '-') + '</td></tr>' +
             '<tr><td><strong>Dokter Perujuk</strong></td><td>' + esc(r.dokter_perujuk || '-') + '</td><td><strong>Petugas Pendamping</strong></td><td>' + esc(r.petugas_pendamping_nama || '-') + '</td></tr>' +
           '</table>' +
           '<h4 style="margin:10px 0 6px;color:var(--navy);">Kronologi Tanda-Tanda Vital &amp; Tindakan</h4>' +
           '<table><thead><tr><th>No</th><th>Waktu (WIT)</th><th>TD</th><th>Nadi</th><th>RR</th><th>Suhu</th><th>SpO2</th><th>Kesadaran</th><th>Tindakan / Obat / Catatan</th></tr></thead><tbody>' + rowsHtml + '</tbody></table>' +
+          (mons.length > 0 ? '<h4 style="margin:12px 0 6px;color:var(--navy);">Grafik Perkembangan Tanda-Tanda Vital</h4><div class="charts-grid">' +
+            renderVitalChartSvg('Tekanan Darah', 'mmHg', pts, [{ key: 'sys', name: 'Sistolik', color: '#0F2942' }, { key: 'dia', name: 'Diastolik', color: '#0D7A5F' }], rulesByKey.td_sistolik) +
+            renderVitalChartSvg('SpO2', '%', pts, [{ key: 'spo2', name: 'SpO2', color: '#0D7A5F' }], rulesByKey.spo2) +
+          '</div>' : '') +
+          instrHtml +
           (st ? '<div style="margin-top:12px;border:1px solid var(--line);padding:10px;border-radius:8px;"><strong>Serah Terima:</strong> Tiba ' + esc(st.waktu_tiba) + ' di ' + esc(st.faskes_penerima) + ' &bull; Kondisi: ' + esc(st.kondisi_saat_tiba) + ' &bull; Penerima: ' + esc(st.nama_petugas_penerima) + (st.catatan_akhir ? '<br>Catatan: ' + esc(st.catatan_akhir) : '') + '</div>' : '') +
           '<div class="sig-grid"><div>Petugas Pendamping,<div class="sig-line">' + esc(r.petugas_pendamping_nama || '........................') + '</div></div><div>Petugas Penerima,<div class="sig-line">' + esc((st && st.nama_petugas_penerima) || '........................') + '</div></div></div>' +
           '<p style="margin-top:14px;font-size:10px;color:#486581;text-align:right;">Dicetak dari SIPERLA pada ' + esc(nowWitString()) + ' WIT</p>' +
@@ -2924,8 +3080,15 @@
           else counts.belum++;
         }
 
+        var swBadge = state.swStatus === 'READY'
+          ? '<span class="badge badge-green">SIAP OFFLINE (CACHE TERSIMPAN)</span>'
+          : (state.swStatus === 'UNSUPPORTED'
+            ? '<span class="badge badge-red">TIDAK MENDUKUNG OFFLINE (BUKA DARI GITHUB PAGES / VERCEL)</span>'
+            : '<span class="badge badge-amber">' + esc(state.swMessage || 'MENYIAPKAN CACHE OFFLINE...') + '</span>');
+
         var html = '<div class="page-header"><div><h2>Antrean &amp; Sinkronisasi Offline</h2>' +
-          '<p>Data lokal tidak pernah dihapus sebelum server mengonfirmasi penerimaan UUID unik.</p></div>' +
+          '<p>Data lokal tidak pernah dihapus sebelum server mengonfirmasi penerimaan UUID unik.</p>' +
+          '<div style="margin-top:6px;">Status Aplikasi Offline: ' + swBadge + '</div></div>' +
           '<div class="toolbar">' +
             '<button type="button" class="btn btn-outline btn-sm" data-action="export-backup">' + ICONS.download + 'Cadangan JSON</button>' +
             '<button type="button" class="btn btn-primary" data-action="sync-now"' + (state.isSyncing ? ' disabled' : '') + '>' + ICONS.sync + (state.isSyncing ? 'Sedang Mengirim...' : 'Sinkronisasi Manual') + '</button>' +
@@ -3072,20 +3235,22 @@
             return;
           }
           var users = res.users || [];
-          var html = '<div class="page-header"><div><h2>Manajemen Akun Pengguna</h2><p>Buat akun Petugas Perujuk, Dokter, atau Admin baru.</p></div>' +
+          var html = '<div class="page-header"><div><h2>Manajemen Akun Pengguna</h2><p>Kelola akun Petugas, Dokter, Admin, Driver Laut, Driver PSC, &amp; Petugas Rumah Bahim.</p></div>' +
             '<button type="button" class="btn btn-primary" data-action="open-new-user">' + ICONS.plus + 'Tambah Akun Baru</button></div>' +
-            '<div class="card"><div class="card-body"><div class="table-wrap"><table><thead><tr><th>Username</th><th>Nama Lengkap</th><th>Peran</th><th>Status</th><th>Login Terakhir</th><th>Aksi</th></tr></thead><tbody>';
+            '<div class="card"><div class="card-body"><div class="table-wrap"><table><thead><tr><th>Username</th><th>Nama Lengkap</th><th>Peran</th><th>Kontak WA / Kendaraan / Piket</th><th>Status</th><th>Aksi</th></tr></thead><tbody>';
           for (var i = 0; i < users.length; i++) {
             var u = users[i];
             html += '<tr><td><strong>' + esc(u.username) + '</strong></td><td>' + esc(u.nama_lengkap) + '<br><span style="color:var(--muted);font-size:11px;">' + esc(u.jabatan || '') + '</span></td>' +
               '<td><span class="badge badge-navy">' + esc(u.role) + '</span></td>' +
+              '<td style="font-size:11.5px;">' + (u.no_hp_wa ? 'WA: ' + esc(u.no_hp_wa) + '<br>' : '') + (u.identitas_kendaraan ? 'Unit: ' + esc(u.identitas_kendaraan) + '<br>' : '') + (u.jadwal_piket ? 'Piket: ' + esc(u.jadwal_piket) : '') + '</td>' +
               '<td><span class="badge badge-' + (u.aktif ? 'green' : 'red') + '">' + (u.aktif ? 'AKTIF' : 'NONAKTIF') + '</span></td>' +
-              '<td>' + esc(u.last_login_at || '-') + '</td>' +
               '<td><div style="display:flex;gap:5px;flex-wrap:wrap;">' +
+                '<button type="button" class="btn btn-outline btn-sm" data-edit-user="' + esc(u.user_uuid) + '">Edit</button>' +
                 '<button type="button" class="btn btn-outline btn-sm" data-reset-user="' + esc(u.user_uuid) + '" data-reset-name="' + esc(u.username) + '">Reset Password</button>' +
                 (u.user_uuid !== state.user.user_uuid ? '<button type="button" class="btn btn-' + (u.aktif ? 'danger' : 'primary') + ' btn-sm" data-toggle-user="' + esc(u.user_uuid) + '" data-next-active="' + (u.aktif ? '0' : '1') + '">' + (u.aktif ? 'Nonaktifkan' : 'Aktifkan') + '</button>' : '') +
               '</div></td></tr>';
           }
+          state.usersCache = users;
           html += '</tbody></table></div></div></div>';
           container.innerHTML = html;
         }).catch(function (err) {
@@ -3097,13 +3262,25 @@
         var body = '<form class="form-grid" novalidate>' +
           '<div class="form-grid cols-2">' +
             '<div class="field"><label>Username <span class="req">*</span></label><input id="uUsername" type="text" placeholder="contoh: perawat.budi"></div>' +
-            '<div class="field"><label>Peran <span class="req">*</span></label><select id="uRole"><option value="PETUGAS">PETUGAS (Perujuk)</option><option value="DOKTER">DOKTER</option><option value="ADMIN">ADMIN</option></select></div>' +
+            '<div class="field"><label>Peran <span class="req">*</span></label><select id="uRole">' +
+              '<option value="PETUGAS">PETUGAS (Perujuk)</option>' +
+              '<option value="DOKTER">DOKTER</option>' +
+              '<option value="DRIVER_LAUT">DRIVER_LAUT (Ambulans Laut)</option>' +
+              '<option value="DRIVER_PSC">DRIVER_PSC (Ambulans PSC)</option>' +
+              '<option value="PETUGAS_BAHIM">PETUGAS_BAHIM (Rumah Bahim)</option>' +
+              '<option value="ADMIN">ADMIN</option>' +
+            '</select></div>' +
           '</div>' +
           '<div class="field"><label>Nama Lengkap <span class="req">*</span></label><input id="uNama" type="text" placeholder="Nama lengkap & gelar"></div>' +
           '<div class="form-grid cols-2">' +
-            '<div class="field"><label>NIP / ID</label><input id="uNip" type="text"></div>' +
-            '<div class="field"><label>Jabatan</label><input id="uJabatan" type="text" placeholder="Perawat / Bidan / Dokter Umum"></div>' +
+            '<div class="field"><label>Nomor HP / WhatsApp</label><input id="uWa" type="tel" placeholder="08xxxxxxxxxx"></div>' +
+            '<div class="field"><label>Identitas Kendaraan / Kapal</label><input id="uKendaraan" type="text" placeholder="Untuk Driver Laut / PSC"></div>' +
           '</div>' +
+          '<div class="form-grid cols-2">' +
+            '<div class="field"><label>NIP / ID</label><input id="uNip" type="text"></div>' +
+            '<div class="field"><label>Jabatan / Jadwal Piket</label><input id="uJabatan" type="text" placeholder="Perawat / Driver / Piket Pagi"></div>' +
+          '</div>' +
+          '<div class="field"><label>Jadwal Piket (Khusus Rumah Bahim)</label><input id="uPiket" type="text" placeholder="Contoh: Senin-Rabu Shift Pagi"></div>' +
           '<div class="field"><label>Password Awal (min. 8 karakter) <span class="req">*</span></label><input id="uPass" type="password" placeholder="Password sementara"></div>' +
         '</form>';
         var foot = '<button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>' +
@@ -3118,6 +3295,9 @@
             nama_lengkap: document.getElementById('uNama').value.trim(),
             nip_atau_id: document.getElementById('uNip').value.trim(),
             jabatan: document.getElementById('uJabatan').value.trim(),
+            no_hp_wa: document.getElementById('uWa').value.trim(),
+            identitas_kendaraan: document.getElementById('uKendaraan').value.trim(),
+            jadwal_piket: document.getElementById('uPiket').value.trim(),
             password: document.getElementById('uPass').value
           }).then(function (res) {
             btn.disabled = false;
@@ -3277,7 +3457,9 @@
         state.token = token;
         document.getElementById('loginView').classList.add('hidden');
         document.getElementById('appView').classList.remove('hidden');
-        state.route = 'dashboard';
+        if (user.role === 'DRIVER_LAUT' || user.role === 'DRIVER_PSC') state.route = 'driver';
+        else if (user.role === 'PETUGAS_BAHIM') state.route = 'bahim';
+        else state.route = 'dashboard';
 
         renderNavigation();
         renderCurrentView();
@@ -3292,9 +3474,12 @@
           startBackgroundTimers();
           if (state.online) {
             triggerAutoSync(false);
-            refreshDashboardOnline(true);
-            pullInstructionsOnline(true);
-            loadPetugasOptionsOnline();
+            if (user.role === 'ADMIN' || user.role === 'DOKTER' || user.role === 'PETUGAS') {
+              refreshDashboardOnline(true);
+              pullInstructionsOnline(true);
+              loadPetugasOptionsOnline();
+              loadOperationalAlertsOnline();
+            }
           }
           if (user.must_change_password && state.online) {
             openChangePasswordModal(true);
@@ -3401,24 +3586,25 @@
             return;
           }
           btn.disabled = false;
-          var label = state.portal === 'DOKTER' ? 'Masuk sebagai Dokter / Admin' : 'Masuk sebagai Petugas';
+          var label = state.portal === 'DOKTER'
+            ? 'Masuk sebagai Dokter / Admin'
+            : (state.portal === 'DRIVER_BAHIM' ? 'Masuk sebagai Driver / Bahim' : 'Masuk sebagai Petugas');
           btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>' + label;
         }
 
-        document.getElementById('tabPortalPetugas').addEventListener('click', function () {
-          state.portal = 'PETUGAS';
-          this.classList.add('active');
-          document.getElementById('tabPortalDokter').classList.remove('active');
+        function selectPortalTab(portal) {
+          state.portal = portal;
+          document.getElementById('tabPortalPetugas').classList.toggle('active', portal === 'PETUGAS');
+          document.getElementById('tabPortalDokter').classList.toggle('active', portal === 'DOKTER');
+          var drvTab = document.getElementById('tabPortalDriver');
+          if (drvTab) drvTab.classList.toggle('active', portal === 'DRIVER_BAHIM');
           showLoginError('');
           setLoginButtonLabel(false);
-        });
-        document.getElementById('tabPortalDokter').addEventListener('click', function () {
-          state.portal = 'DOKTER';
-          this.classList.add('active');
-          document.getElementById('tabPortalPetugas').classList.remove('active');
-          showLoginError('');
-          setLoginButtonLabel(false);
-        });
+        }
+
+        document.getElementById('tabPortalPetugas').addEventListener('click', function () { selectPortalTab('PETUGAS'); });
+        document.getElementById('tabPortalDokter').addEventListener('click', function () { selectPortalTab('DOKTER'); });
+        document.getElementById('tabPortalDriver').addEventListener('click', function () { selectPortalTab('DRIVER_BAHIM'); });
 
         document.getElementById('btnOpenApiSetting').addEventListener('click', openApiSettingModal);
         document.getElementById('btnCloseModal').addEventListener('click', closeModal);
@@ -3513,6 +3699,65 @@
           var regTabEl = e.target.closest('[data-regtab]');
           if (regTabEl) { switchRegTab(Number(regTabEl.getAttribute('data-regtab'))); return; }
 
+          var editRefEl = e.target.closest('[data-edit-ref]');
+          if (editRefEl) { openEditReferralModal(editRefEl.getAttribute('data-edit-ref')); return; }
+
+          var editUserEl = e.target.closest('[data-edit-user]');
+          if (editUserEl) { openEditUserModal(editUserEl.getAttribute('data-edit-user')); return; }
+
+          var assignEl = e.target.closest('[data-assign-amb]');
+          if (assignEl) { openAssignAmbulanceModal(assignEl.getAttribute('data-assign-amb'), assignEl.getAttribute('data-amb-type')); return; }
+
+          var waTaskEl = e.target.closest('[data-wa-task]');
+          if (waTaskEl) { openWhatsappFromTask(waTaskEl.getAttribute('data-wa-task')); return; }
+
+          var waSimpleEl = e.target.closest('[data-wa-phone]');
+          if (waSimpleEl) {
+            openWhatsappClickToChat(
+              waSimpleEl.getAttribute('data-wa-phone'),
+              waSimpleEl.getAttribute('data-wa-name') || '',
+              waSimpleEl.getAttribute('data-wa-msg') || '',
+              waSimpleEl.getAttribute('data-wa-jenis') || 'WA_REMINDER',
+              waSimpleEl.getAttribute('data-wa-ruj') || '',
+              waSimpleEl.getAttribute('data-wa-noruj') || '',
+              ''
+            );
+            return;
+          }
+
+          var handoverEl = e.target.closest('[data-handover-psc]');
+          if (handoverEl) { openHandoverTransferModal(handoverEl.getAttribute('data-handover-psc')); return; }
+
+          var condEl = e.target.closest('[data-add-cond]');
+          if (condEl) { openTripConditionModal(condEl.getAttribute('data-add-cond'), condEl.getAttribute('data-cond-task') || ''); return; }
+
+          var uploadDocEl = e.target.closest('[data-upload-doc]');
+          if (uploadDocEl) { openUploadDocumentModal(uploadDocEl.getAttribute('data-upload-doc')); return; }
+
+          var viewDocEl = e.target.closest('[data-view-doc]');
+          if (viewDocEl) { openDocumentPreviewModal(viewDocEl.getAttribute('data-view-doc'), false); return; }
+
+          var dlDocEl = e.target.closest('[data-dl-doc]');
+          if (dlDocEl) { openDocumentPreviewModal(dlDocEl.getAttribute('data-dl-doc'), true); return; }
+
+          var drvRespEl = e.target.closest('[data-drv-respond]');
+          if (drvRespEl) { handleDriverRespondClick(drvRespEl.getAttribute('data-drv-respond'), drvRespEl.getAttribute('data-decision')); return; }
+
+          var drvStatEl = e.target.closest('[data-drv-status-save]');
+          if (drvStatEl) { handleDriverStatusSave(drvStatEl.getAttribute('data-drv-status-save')); return; }
+
+          var gpsStartEl = e.target.closest('[data-gps-start]');
+          if (gpsStartEl) { startGpsTracking(gpsStartEl.getAttribute('data-gps-start')); return; }
+
+          var gpsStopEl = e.target.closest('[data-gps-stop]');
+          if (gpsStopEl) { stopGpsTracking(); return; }
+
+          var bahimActEl = e.target.closest('[data-bahim-act]');
+          if (bahimActEl) { handleBahimActionClick(bahimActEl.getAttribute('data-bahim-act'), bahimActEl.getAttribute('data-bahim-id')); return; }
+
+          var bahimEditBedEl = e.target.closest('[data-edit-bed]');
+          if (bahimEditBedEl) { openBahimBedModal(bahimEditBedEl.getAttribute('data-edit-bed')); return; }
+
           var resetEl = e.target.closest('[data-reset-user]');
           if (resetEl) {
             var uid = resetEl.getAttribute('data-reset-user');
@@ -3562,6 +3807,16 @@
           else if (act === 'print-report') openPrintReportModal();
           else if (act === 'export-backup') exportBackupJson();
           else if (act === 'open-new-user') openNewUserModal();
+          else if (act === 'refresh-fleetmap') loadFleetMapView();
+          else if (act === 'refresh-bahim') loadBahimView();
+          else if (act === 'open-add-bed') openBahimBedModal('');
+          else if (act === 'open-new-reservasi') openBahimReservationModal('');
+          else if (act === 'run-report') loadReportData();
+          else if (act === 'export-report-csv') exportReportCsv();
+          else if (act === 'print-report-recap') window.print();
+          else if (act === 'toggle-wakelock') toggleScreenWakeLock();
+          else if (act === 'sync-gps-now') syncGpsQueueNow(true);
+          else if (act === 'refresh-driver-tasks') loadDriverDashboardView();
           else if (act === 'clear-synced') {
             var del = [];
             var remain = [];
@@ -3592,11 +3847,1160 @@
       }
 
       function registerServiceWorkerSafely() {
-        if (IS_GAS_ENV) return;
-        if (location.hostname.indexOf('script.google.com') !== -1 || location.hostname.indexOf('googleusercontent.com') !== -1) return;
-        if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-          navigator.serviceWorker.register('./service-worker.js').catch(function () {});
+        if (IS_GAS_ENV || location.hostname.indexOf('script.google.com') !== -1 || location.hostname.indexOf('googleusercontent.com') !== -1) {
+          state.swStatus = 'UNSUPPORTED';
+          state.swMessage = 'Google Apps Script memblokir Service Worker. Gunakan GitHub Pages / Vercel untuk mode offline penuh.';
+          return;
         }
+        if (!('serviceWorker' in navigator) || !(location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+          state.swStatus = 'UNSUPPORTED';
+          state.swMessage = 'Browser/protokol ini tidak mendukung Service Worker (wajib HTTPS).';
+          return;
+        }
+        state.swStatus = 'PENDING';
+        state.swMessage = 'MENYIAPKAN CACHE OFFLINE...';
+        navigator.serviceWorker.register('./service-worker.js', { scope: './' }).then(function (reg) {
+          function markReady() {
+            state.swStatus = 'READY';
+            state.swMessage = 'SIAP OFFLINE';
+            if (state.route === 'sync') renderCurrentView();
+          }
+          if (reg.active) markReady();
+          navigator.serviceWorker.ready.then(markReady).catch(function () {});
+        }).catch(function (err) {
+          state.swStatus = 'ERROR';
+          state.swMessage = 'Gagal daftar Service Worker: ' + (err && err.message ? err.message : String(err));
+          if (state.route === 'sync') renderCurrentView();
+        });
+      }
+
+      /* ======================================================================
+       * SIPERLA v2.0 — MODUL TERINTEGRASI
+       * (Driver Laut/PSC, GPS + WakeLock + IndexedDB gpsQueue, Peta Leaflet +
+       *  Fallback SVG Radar, WA Click-to-Chat, Rumah Bahim, Dokumen PDF Privat,
+       *  Serah Terima Laut->PSC, Kondisi Laut, Peringatan Operasional, Laporan)
+       * ====================================================================== */
+      var LAUT_STATUS_LIST = [
+        'MENUNGGU_PENUGASAN',
+        'PERSIAPAN_KEBERANGKATAN',
+        'SIAP_BERANGKAT',
+        'DALAM_PERJALANAN_LAUT',
+        'TIBA_DI_LOKASI_TUJUAN',
+        'MENYERAHKAN_PASIEN',
+        'SELESAI'
+      ];
+      var PSC_STATUS_LIST = [
+        'MENUNGGU_TUGAS',
+        'MENERIMA_TUGAS',
+        'PERSIAPAN_KENDARAAN',
+        'SIAP_BERANGKAT',
+        'MENUJU_PELABUHAN',
+        'TIBA_DI_PELABUHAN',
+        'PASIEN_SUDAH_DIJEMPUT',
+        'DALAM_PERJALANAN_KE_TUJUAN',
+        'TIBA_DI_TUJUAN',
+        'SERAH_TERIMA_PASIEN',
+        'SELESAI'
+      ];
+
+      var gpsRuntime = {
+        watchId: null,
+        activeTaskUuid: '',
+        activeTaskStatus: '',
+        stateLabel: 'GPS TIDAK AKTIF',
+        lastPoint: null,
+        lastSentMs: 0,
+        wakeLock: null,
+        leafletMap: null,
+        leafletLoaded: false
+      };
+
+      function niceStatus(s) {
+        return String(s || '-').replace(/_/g, ' ');
+      }
+
+      function normalizeWa(raw) {
+        var d = String(raw || '').replace(/[^\d]/g, '');
+        if (!d) return '';
+        if (d.indexOf('0') === 0) return '62' + d.substring(1);
+        if (d.indexOf('62') === 0) return d;
+        return '62' + d;
+      }
+
+      function getAppLinkForWa() {
+        if (IS_GAS_ENV) return 'Buka aplikasi SIPERLA BLUD Puskesmas Mayau';
+        return location.origin + location.pathname;
+      }
+
+      function openWhatsappClickToChat(hp, nama, msg, jenis, rujUuid, noRuj, tugasUuid) {
+        var norm = normalizeWa(hp);
+        if (!norm) {
+          toast('Nomor WhatsApp tujuan belum diisi pada profil akun.', 'error');
+          return;
+        }
+        var url = 'https://wa.me/' + norm + '?text=' + encodeURIComponent(msg);
+        window.open(url, '_blank', 'noopener,noreferrer');
+        toast('WhatsApp dibuka. Petugas wajib menekan tombol Kirim secara manual (status dicatat: WHATSAPP_DIBUKA).', '');
+        if (state.online && state.token) {
+          callApi('logWhatsappNotification', {
+            notif_uuid: uuidv4(),
+            rujukan_uuid: rujUuid || '',
+            no_rujukan: noRuj || '',
+            tugas_uuid: tugasUuid || '',
+            jenis_notif: jenis || 'WA_REMINDER',
+            penerima_nama: nama || '',
+            penerima_hp: norm,
+            status_notif: 'WHATSAPP_DIBUKA'
+          }).catch(function () {});
+        }
+      }
+
+      function openWhatsappFromTask(tugasUuid) {
+        var list = state.currentAssignments || [];
+        var t = null;
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].tugas_uuid === tugasUuid) { t = list[i]; break; }
+        }
+        if (!t) { toast('Data penugasan tidak ditemukan.', 'error'); return; }
+        var link = getAppLinkForWa();
+        var msg = '';
+        if (t.jenis_ambulans === 'LAUT') {
+          msg = 'Yth. Driver Ambulans Laut,\n\n' +
+            'Anda mendapatkan penugasan rujukan pasien melalui SIPERLA.\n\n' +
+            'Nomor Rujukan: ' + t.no_rujukan + '\n' +
+            'Rute: ' + t.rute_atau_pelabuhan + '\n' +
+            'Waktu Penugasan: ' + t.waktu_penugasan + '\n\n' +
+            'Silakan buka aplikasi SIPERLA untuk melihat detail tugas dan melakukan konfirmasi penerimaan tugas.\n\n' +
+            'Tautan SIPERLA:\n' + link + '\n\nTerima kasih.';
+        } else {
+          msg = 'Yth. Driver Ambulans PSC,\n\n' +
+            'Anda mendapatkan penugasan penjemputan pasien melalui SIPERLA.\n\n' +
+            'Nomor Rujukan: ' + t.no_rujukan + '\n' +
+            'Lokasi Penjemputan: ' + t.rute_atau_pelabuhan + '\n' +
+            'Tujuan: ' + t.tujuan_pengantaran + '\n' +
+            'Waktu Penugasan: ' + t.waktu_penugasan + '\n\n' +
+            'Silakan buka aplikasi SIPERLA untuk melihat detail tugas dan melakukan konfirmasi penerimaan tugas.\n\n' +
+            'Tautan SIPERLA:\n' + link + '\n\nTerima kasih.';
+        }
+        openWhatsappClickToChat(
+          t.driver_hp_wa,
+          t.driver_nama,
+          msg,
+          t.jenis_ambulans === 'LAUT' ? 'WA_LAUT' : 'WA_PSC',
+          t.rujukan_uuid,
+          t.no_rujukan,
+          t.tugas_uuid
+        );
+      }
+
+      /* ---------- EDIT PASIEN & RUJUKAN ---------- */
+      function openEditReferralModal(rujUuid) {
+        var d = state.detailData;
+        if (!d || !d.rujukan) { toast('Detail rujukan belum dimuat.', 'error'); return; }
+        var p = d.pasien || {};
+        var r = d.rujukan || {};
+        var isBpjs = (p.jenis_pembiayaan || 'UMUM') === 'BPJS';
+        var body = '<form class="form-grid" novalidate>' +
+          '<div class="form-grid cols-2">' +
+            '<div class="field"><label>Nama Lengkap</label><input id="epNama" type="text" value="' + esc(p.nama_lengkap || '') + '"></div>' +
+            '<div class="field"><label>NIK</label><input id="epNik" type="text" inputmode="numeric" maxlength="16" value="' + esc(p.nik || '') + '"></div>' +
+            '<div class="field"><label>No. RM</label><input id="epRm" type="text" value="' + esc(p.no_rm || '') + '"></div>' +
+            '<div class="field"><label>Telepon Pasien</label><input id="epTelpPas" type="tel" value="' + esc(p.telp_pasien || '') + '"></div>' +
+            '<div class="field"><label>Jenis Pembiayaan</label><select id="epBiaya"><option value="UMUM"' + (!isBpjs ? ' selected' : '') + '>Umum</option><option value="BPJS"' + (isBpjs ? ' selected' : '') + '>BPJS</option></select></div>' +
+            '<div class="field"><label>Tujuan Rujukan</label><input id="epTujuan" type="text" value="' + esc(r.faskes_tujuan || '') + '"></div>' +
+          '</div>' +
+          '<div id="epBpjsWrap" class="form-grid cols-2' + (!isBpjs ? ' hidden' : '') + '" style="background:var(--green-soft);padding:10px;border-radius:8px;">' +
+            '<div class="field"><label>Nomor Kartu BPJS</label><input id="epNoBpjs" type="text" value="' + esc(p.no_bpjs || '') + '"></div>' +
+            '<div class="field"><label>Status Kepesertaan</label><input id="epStBpjs" type="text" value="' + esc(p.status_kepesertaan_bpjs || '') + '" placeholder="Aktif - PBI / Mandiri / PPU"></div>' +
+            '<div class="field" style="grid-column:1 / -1;"><label>Info Tambahan BPJS</label><input id="epInfoBpjs" type="text" value="' + esc(p.info_bpjs_tambahan || '') + '"></div>' +
+          '</div>' +
+          '<div class="form-grid cols-2">' +
+            '<div class="field"><label>Rute Perjalanan</label><select id="epRute"><option value="MAYAU_TERNATE"' + (r.rute_perjalanan !== 'TERNATE_MAYAU' ? ' selected' : '') + '>Mayau → Ternate</option><option value="TERNATE_MAYAU"' + (r.rute_perjalanan === 'TERNATE_MAYAU' ? ' selected' : '') + '>Ternate → Mayau</option></select></div>' +
+            '<div class="field"><label>Pelabuhan Jemput PSC</label><input id="epPelabuhan" type="text" value="' + esc(r.pelabuhan_jemput || '') + '"></div>' +
+            '<div class="field"><label>Tujuan Antar PSC</label><input id="epTujuanPsc" type="text" value="' + esc(r.tujuan_antar_psc || '') + '"></div>' +
+            '<div class="field"><label>Diagnosis</label><input id="epDiag" type="text" value="' + esc(r.diagnosis || '') + '"></div>' +
+          '</div>' +
+          '<div class="field"><label>Catatan Medis</label><textarea id="epCatatan">' + esc(r.catatan_medis || '') + '</textarea></div>' +
+        '</form>';
+        var foot = '<button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>' +
+          '<button type="button" id="btnSaveEditRef" class="btn btn-primary">Simpan Perubahan</button>';
+        openModal('Edit Data Pasien & Rujukan', body, foot, true);
+
+        document.getElementById('epBiaya').addEventListener('change', function () {
+          document.getElementById('epBpjsWrap').classList.toggle('hidden', this.value !== 'BPJS');
+        });
+        document.getElementById('btnSaveEditRef').addEventListener('click', function () {
+          if (!state.online) { toast('Perubahan data pasien/rujukan memerlukan koneksi online.', 'error'); return; }
+          var btn = this; btn.disabled = true;
+          callApi('updatePatientReferral', {
+            rujukan_uuid: rujUuid,
+            pasien: {
+              nama_lengkap: document.getElementById('epNama').value.trim(),
+              nik: document.getElementById('epNik').value.trim(),
+              no_rm: document.getElementById('epRm').value.trim(),
+              telp_pasien: document.getElementById('epTelpPas').value.trim(),
+              jenis_pembiayaan: document.getElementById('epBiaya').value,
+              no_bpjs: document.getElementById('epNoBpjs').value.trim(),
+              status_kepesertaan_bpjs: document.getElementById('epStBpjs').value.trim(),
+              info_bpjs_tambahan: document.getElementById('epInfoBpjs').value.trim()
+            },
+            rujukan: {
+              faskes_tujuan: document.getElementById('epTujuan').value.trim(),
+              rute_perjalanan: document.getElementById('epRute').value,
+              pelabuhan_jemput: document.getElementById('epPelabuhan').value.trim(),
+              tujuan_antar_psc: document.getElementById('epTujuanPsc').value.trim(),
+              diagnosis: document.getElementById('epDiag').value.trim(),
+              catatan_medis: document.getElementById('epCatatan').value.trim()
+            }
+          }).then(function (res) {
+            btn.disabled = false;
+            if (!res || !res.ok) { toast((res && res.message) || 'Gagal memperbarui.', 'error'); return; }
+            closeModal();
+            toast(res.message, '');
+            loadReferralDetail(rujUuid);
+          }).catch(function (err) { btn.disabled = false; toast(err.message, 'error'); });
+        });
+      }
+
+      /* ---------- EDIT PROFIL USER (ADMIN) ---------- */
+      function openEditUserModal(userUuid) {
+        var list = state.usersCache || [];
+        var u = null;
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].user_uuid === userUuid) { u = list[i]; break; }
+        }
+        if (!u) return;
+        var body = '<form class="form-grid" novalidate>' +
+          '<div class="field"><label>Nama Lengkap</label><input id="euNama" type="text" value="' + esc(u.nama_lengkap) + '"></div>' +
+          '<div class="form-grid cols-2">' +
+            '<div class="field"><label>Nomor HP / WhatsApp</label><input id="euWa" type="tel" value="' + esc(u.no_hp_wa || '') + '"></div>' +
+            '<div class="field"><label>Status Kesiapan</label><select id="euSiap"><option value="SIAP"' + (u.status_kesiapan === 'SIAP' ? ' selected' : '') + '>SIAP</option><option value="BERTUGAS"' + (u.status_kesiapan === 'BERTUGAS' ? ' selected' : '') + '>BERTUGAS</option><option value="ISTIRAHAT"' + (u.status_kesiapan === 'ISTIRAHAT' ? ' selected' : '') + '>ISTIRAHAT</option><option value="OFF"' + (u.status_kesiapan === 'OFF' ? ' selected' : '') + '>OFF</option></select></div>' +
+          '</div>' +
+          '<div class="form-grid cols-2">' +
+            '<div class="field"><label>Identitas Kendaraan / Kapal</label><input id="euKendaraan" type="text" value="' + esc(u.identitas_kendaraan || '') + '"></div>' +
+            '<div class="field"><label>Jadwal Piket</label><input id="euPiket" type="text" value="' + esc(u.jadwal_piket || '') + '"></div>' +
+          '</div>' +
+          '<div class="field"><label>Jabatan</label><input id="euJabatan" type="text" value="' + esc(u.jabatan || '') + '"></div>' +
+        '</form>';
+        var foot = '<button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>' +
+          '<button type="button" id="btnSaveEditUser" class="btn btn-primary">Simpan Profil</button>';
+        openModal('Edit Profil — ' + u.username + ' (' + u.role + ')', body, foot, false);
+
+        document.getElementById('btnSaveEditUser').addEventListener('click', function () {
+          var btn = this; btn.disabled = true;
+          callApi('updateUserProfile', {
+            user_uuid: userUuid,
+            nama_lengkap: document.getElementById('euNama').value.trim(),
+            no_hp_wa: document.getElementById('euWa').value.trim(),
+            status_kesiapan: document.getElementById('euSiap').value,
+            identitas_kendaraan: document.getElementById('euKendaraan').value.trim(),
+            jadwal_piket: document.getElementById('euPiket').value.trim(),
+            jabatan: document.getElementById('euJabatan').value.trim()
+          }).then(function (res) {
+            btn.disabled = false;
+            if (!res || !res.ok) { toast((res && res.message) || 'Gagal menyimpan.', 'error'); return; }
+            closeModal();
+            toast(res.message, '');
+            loadUsersView();
+          }).catch(function (err) { btn.disabled = false; toast(err.message, 'error'); });
+        });
+      }
+
+      /* ---------- PANEL DETAIL v2.0 (PENUGASAN, WA, SERAH TERIMA, KONDISI, PDF) ---------- */
+      function loadReferralV2Panels(rujUuid) {
+        var host = document.getElementById('v2DetailPanels');
+        if (!host || !state.online) return;
+        host.innerHTML = '<div class="card"><div class="card-body" style="color:var(--muted);">Memuat penugasan ambulans, kondisi laut &amp; dokumen PDF...</div></div>';
+        Promise.all([
+          callApi('getReferralAssignments', { rujukan_uuid: rujUuid }),
+          callApi('getTripConditions', { rujukan_uuid: rujUuid }),
+          callApi('listReferralDocuments', { rujukan_uuid: rujUuid })
+        ]).then(function (res) {
+          var assignments = (res[0] && res[0].ok) ? (res[0].assignments || []) : [];
+          var conditions = (res[1] && res[1].ok) ? (res[1].conditions || []) : [];
+          var docs = (res[2] && res[2].ok) ? (res[2].documents || []) : [];
+          state.currentAssignments = assignments;
+
+          var canAssign = state.user.role === 'ADMIN' || state.user.role === 'PETUGAS';
+          var html = '<div class="card"><div class="card-head"><h3>' + ICONS.ship + 'Penugasan Ambulans Laut &amp; PSC + WhatsApp</h3>' +
+            (canAssign ? '<div class="toolbar">' +
+              '<button type="button" class="btn btn-navy btn-sm" data-assign-amb="' + esc(rujUuid) + '" data-amb-type="LAUT">Tugaskan Driver Laut</button>' +
+              '<button type="button" class="btn btn-primary btn-sm" data-assign-amb="' + esc(rujUuid) + '" data-amb-type="PSC">Tugaskan Driver PSC</button>' +
+              '<button type="button" class="btn btn-outline btn-sm" data-handover-psc="' + esc(rujUuid) + '">Serah Terima Laut→PSC</button>' +
+            '</div>' : '') +
+            '</div><div class="card-body">';
+
+          if (assignments.length === 0) {
+            html += '<div style="color:var(--muted);font-size:13px;">Belum ada penugasan Driver Ambulans Laut / PSC untuk rujukan ini.</div>';
+          } else {
+            for (var i = 0; i < assignments.length; i++) {
+              var t = assignments[i];
+              var waLabel = t.jenis_ambulans === 'LAUT' ? 'Kirim WhatsApp Driver Ambulans Laut' : 'Kirim WhatsApp Driver Ambulans PSC';
+              html += '<div style="border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:8px;">' +
+                '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+                  '<strong>Ambulans ' + esc(t.jenis_ambulans) + ' — ' + esc(t.driver_nama) + '</strong>' +
+                  '<div style="display:flex;gap:5px;flex-wrap:wrap;">' +
+                    '<span class="badge badge-' + (t.status_tugas === 'DITERIMA' ? 'green' : (t.status_tugas === 'DITOLAK' ? 'red' : 'amber')) + '">' + esc(niceStatus(t.status_tugas)) + '</span>' +
+                    '<span class="badge badge-navy">' + esc(niceStatus(t.status_perjalanan)) + '</span>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="ref-meta">' + esc(t.rute_atau_pelabuhan) + ' &rarr; ' + esc(t.tujuan_pengantaran) + (t.identitas_kendaraan ? ' &bull; Unit: ' + esc(t.identitas_kendaraan) : '') + ' &bull; Ditugaskan: ' + esc(t.waktu_penugasan) + '</div>' +
+                (t.alasan_tolak ? '<div style="color:var(--red);font-size:12px;margin-top:4px;">Alasan tolak: ' + esc(t.alasan_tolak) + '</div>' : '') +
+                '<div class="ref-actions">' +
+                  '<button type="button" class="btn wa-btn btn-sm" data-wa-task="' + esc(t.tugas_uuid) + '">' + esc(waLabel) + '</button>' +
+                  '<button type="button" class="btn btn-outline btn-sm" data-nav="fleetmap">Pantau Peta GPS</button>' +
+                '</div></div>';
+            }
+          }
+          html += '</div></div>';
+
+          // Kondisi perjalanan laut
+          html += '<div class="card"><div class="card-head"><h3>' + ICONS.alert + 'Kondisi Perjalanan Laut &amp; Keterlambatan (' + conditions.length + ')</h3>' +
+            '<button type="button" class="btn btn-outline btn-sm" data-add-cond="' + esc(rujUuid) + '">Catat Kondisi Laut</button></div><div class="card-body">';
+          if (conditions.length === 0) {
+            html += '<div style="color:var(--muted);font-size:13px;">Belum ada catatan kondisi cuaca/gelombang/keterlambatan.</div>';
+          } else {
+            html += '<div class="table-wrap"><table><thead><tr><th>Waktu</th><th>Status</th><th>Cuaca / Gelombang / Angin</th><th>Kendala / Keterlambatan</th><th>Pencatat</th></tr></thead><tbody>';
+            for (var c = 0; c < conditions.length; c++) {
+              var kc = conditions[c];
+              html += '<tr><td>' + esc(kc.recorded_at) + '</td><td><span class="badge badge-' + (kc.status_kondisi === 'NORMAL' ? 'green' : (kc.status_kondisi === 'WASPADA' ? 'amber' : 'red')) + '">' + esc(kc.status_kondisi) + '</span></td>' +
+                '<td>' + esc((kc.kondisi_cuaca || '-') + ' / ' + (kc.kondisi_gelombang || '-') + ' / ' + (kc.kondisi_angin || '-')) + '</td>' +
+                '<td>' + esc((kc.kendala || '') + (kc.alasan_terlambat ? ' | Terlambat: ' + kc.alasan_terlambat : '') || '-') + '</td>' +
+                '<td>' + esc(kc.driver_nama) + '</td></tr>';
+            }
+            html += '</tbody></table></div>';
+          }
+          html += '</div></div>';
+
+          // Dokumen PDF privat Google Drive
+          html += '<div class="card"><div class="card-head"><h3>' + ICONS.clipboard + 'Dokumen Rujukan PDF Privat (' + docs.length + ')</h3>' +
+            '<button type="button" class="btn btn-primary btn-sm" data-upload-doc="' + esc(rujUuid) + '">' + ICONS.plus + 'Upload PDF</button></div><div class="card-body">';
+          if (docs.length === 0) {
+            html += '<div style="color:var(--muted);font-size:13px;">Belum ada dokumen PDF yang diunggah. Disimpan privat di Google Drive (tanpa link publik).</div>';
+          } else {
+            html += '<div class="table-wrap"><table><thead><tr><th>Dokumen</th><th>Kategori</th><th>Versi</th><th>Pengunggah</th><th>Aksi</th></tr></thead><tbody>';
+            for (var di = 0; di < docs.length; di++) {
+              var dc = docs[di];
+              html += '<tr><td><strong>' + esc(dc.nama_dokumen) + '</strong><br><span style="font-size:11px;color:var(--muted);">' + esc(dc.uploaded_at) + ' • ' + Math.round((Number(dc.ukuran_bytes) || 0) / 1024) + ' KB</span></td>' +
+                '<td>' + esc(dc.kategori) + '</td><td>v' + esc(dc.versi) + '</td><td>' + esc(dc.uploaded_by_nama) + '</td>' +
+                '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                  '<button type="button" class="btn btn-navy btn-sm" data-view-doc="' + esc(dc.dokumen_uuid) + '">Lihat</button>' +
+                  '<button type="button" class="btn btn-outline btn-sm" data-dl-doc="' + esc(dc.dokumen_uuid) + '">Unduh</button>' +
+                '</div></td></tr>';
+            }
+            html += '</tbody></table></div>';
+          }
+          html += '</div></div>';
+
+          var el = document.getElementById('v2DetailPanels');
+          if (el) el.innerHTML = html;
+        }).catch(function () {});
+      }
+
+      function openAssignAmbulanceModal(rujUuid, jenis) {
+        if (!state.online) { toast('Penugasan driver memerlukan koneksi online.', 'error'); return; }
+        callApi('getDriverOptions', {}).then(function (res) {
+          if (!res || !res.ok) { toast('Gagal memuat daftar driver.', 'error'); return; }
+          var list = jenis === 'LAUT' ? (res.driver_laut || []) : (res.driver_psc || []);
+          if (list.length === 0) {
+            toast('Belum ada akun ' + (jenis === 'LAUT' ? 'DRIVER_LAUT' : 'DRIVER_PSC') + ' aktif. Buat di menu Kelola Akun.', 'warn');
+            return;
+          }
+          var opts = '';
+          for (var i = 0; i < list.length; i++) {
+            var dr = list[i];
+            opts += '<option value="' + esc(dr.user_uuid) + '">' + esc(dr.nama_lengkap + ' [' + (dr.status_kesiapan || 'SIAP') + ']' + (dr.no_hp_wa ? ' — WA: ' + dr.no_hp_wa : '')) + '</option>';
+          }
+          var body = '<form class="form-grid" novalidate>' +
+            '<div class="field"><label>Pilih Driver ' + jenis + '</label><select id="asgDriver">' + opts + '</select></div>' +
+            '<div class="field"><label>' + (jenis === 'LAUT' ? 'Rute Perjalanan' : 'Lokasi Penjemputan (Pelabuhan)') + '</label><input id="asgRute" type="text" value="' + (jenis === 'LAUT' ? 'Mayau → Ternate' : 'Pelabuhan Ternate') + '"></div>' +
+            '<div class="field"><label>Tujuan Pengantaran</label><input id="asgTujuan" type="text" placeholder="' + (jenis === 'LAUT' ? 'Pelabuhan Ternate' : 'Rumah Sakit / Rumah Bahim') + '"></div>' +
+            '<div class="field"><label>Catatan Penugasan (non-medis)</label><textarea id="asgCatatan" placeholder="Hindari menuliskan NIK/diagnosis di sini"></textarea></div>' +
+          '</form>';
+          var foot = '<button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>' +
+            '<button type="button" id="btnDoAssign" class="btn btn-primary">Simpan Penugasan</button>';
+          openModal('Tugaskan Driver Ambulans ' + jenis, body, foot, false);
+
+          document.getElementById('btnDoAssign').addEventListener('click', function () {
+            var btn = this; btn.disabled = true;
+            callApi('assignAmbulanceTask', {
+              tugas_uuid: uuidv4(),
+              rujukan_uuid: rujUuid,
+              jenis_ambulans: jenis,
+              driver_uuid: document.getElementById('asgDriver').value,
+              rute_atau_pelabuhan: document.getElementById('asgRute').value.trim(),
+              tujuan_pengantaran: document.getElementById('asgTujuan').value.trim(),
+              catatan: document.getElementById('asgCatatan').value.trim()
+            }).then(function (r) {
+              btn.disabled = false;
+              if (!r || !r.ok) { toast((r && r.message) || 'Gagal menugaskan.', 'error'); return; }
+              closeModal();
+              toast('Penugasan ' + jenis + ' tersimpan. Gunakan tombol WhatsApp untuk menginformasikan driver.', '');
+              loadReferralV2Panels(rujUuid);
+            }).catch(function (err) { btn.disabled = false; toast(err.message, 'error'); });
+          });
+        }).catch(function (err) { toast(err.message, 'error'); });
+      }
+
+      function openHandoverTransferModal(rujUuid) {
+        var nowLocal = toDatetimeLocalValue(nowWitString());
+        var body = '<form class="form-grid" novalidate>' +
+          '<div class="form-grid cols-2">' +
+            '<div class="field"><label>Waktu Ambulans Laut Tiba (WIT)</label><input id="hoLaut" type="datetime-local" value="' + nowLocal + '"></div>' +
+            '<div class="field"><label>Waktu Ambulans PSC Tiba (WIT)</label><input id="hoPsc" type="datetime-local" value="' + nowLocal + '"></div>' +
+          '</div>' +
+          '<div class="field"><label>Waktu Pasien Diserahkan (WIT)</label><input id="hoSerah" type="datetime-local" value="' + nowLocal + '"></div>' +
+          '<div class="form-grid cols-2">' +
+            '<div class="field"><label>Petugas yang Menyerahkan</label><input id="hoPenyerah" type="text" value="' + esc(state.user.nama_lengkap) + '"></div>' +
+            '<div class="field"><label>Driver / Petugas PSC Penerima</label><input id="hoPenerima" type="text" placeholder="Nama penerima"></div>' +
+          '</div>' +
+          '<div class="field"><label>Kondisi Administrasi Serah Terima</label><input id="hoAdm" type="text" placeholder="Lengkap / Kurang berkas / dll."></div>' +
+          '<div class="field"><label>Catatan Tambahan</label><textarea id="hoCatatan"></textarea></div>' +
+        '</form>';
+        var foot = '<button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>' +
+          '<button type="button" id="btnSaveHo" class="btn btn-primary">Simpan Serah Terima Laut→PSC</button>';
+        openModal('Serah Terima Ambulans Laut ke PSC', body, foot, false);
+
+        document.getElementById('btnSaveHo').addEventListener('click', function () {
+          var btn = this; btn.disabled = true;
+          var payload = {
+            serah_terima_uuid: uuidv4(),
+            rujukan_uuid: rujUuid,
+            waktu_laut_tiba: fromDatetimeLocalValue(document.getElementById('hoLaut').value),
+            waktu_psc_tiba: fromDatetimeLocalValue(document.getElementById('hoPsc').value),
+            waktu_pasien_diserahkan: fromDatetimeLocalValue(document.getElementById('hoSerah').value),
+            nama_petugas_penyerah: document.getElementById('hoPenyerah').value.trim(),
+            nama_petugas_penerima: document.getElementById('hoPenerima').value.trim(),
+            kondisi_administrasi: document.getElementById('hoAdm').value.trim(),
+            catatan_akhir: document.getElementById('hoCatatan').value.trim(),
+            device_timestamp: nowWitString()
+          };
+          enqueueSync('saveHandoverTransfer', 'Serah terima Laut -> PSC', payload, payload.serah_terima_uuid).then(function () {
+            closeModal();
+            toast('Serah terima Laut → PSC tersimpan.', '');
+            if (state.route === 'detail') loadReferralDetail(rujUuid);
+          }).catch(function (err) { btn.disabled = false; toast(err.message, 'error'); });
+        });
+      }
+
+      function openTripConditionModal(rujUuid, tugasUuid) {
+        var nowLocal = toDatetimeLocalValue(nowWitString());
+        var body = '<form class="form-grid" novalidate>' +
+          '<div class="field"><label>Status Perjalanan Laut</label><select id="kcStatus"><option value="NORMAL">NORMAL</option><option value="WASPADA">WASPADA</option><option value="TERKENDALA">TERKENDALA</option><option value="TERTUNDA">TERTUNDA</option><option value="DIHENTIKAN">DIHENTIKAN (Perjalanan Dihentikan)</option></select></div>' +
+          '<div class="form-grid cols-3">' +
+            '<div class="field"><label>Kondisi Cuaca</label><input id="kcCuaca" type="text" placeholder="Cerah / Hujan"></div>' +
+            '<div class="field"><label>Gelombang</label><input id="kcGelombang" type="text" placeholder="Tenang / Sedang / Tinggi"></div>' +
+            '<div class="field"><label>Angin</label><input id="kcAngin" type="text" placeholder="Normal / Kencang"></div>' +
+          '</div>' +
+          '<div class="form-grid cols-2">' +
+            '<div class="field"><label>Waktu Keberangkatan</label><input id="kcBerangkat" type="datetime-local" value="' + nowLocal + '"></div>' +
+            '<div class="field"><label>Waktu Kedatangan (jika tiba)</label><input id="kcTiba" type="datetime-local"></div>' +
+          '</div>' +
+          '<div class="field"><label>Kendala Perjalanan</label><input id="kcKendala" type="text" placeholder="Mesin / cuaca / dll."></div>' +
+          '<div class="field"><label>Alasan Keterlambatan</label><input id="kcTelat" type="text" placeholder="Jika tertunda"></div>' +
+          '<div class="field"><label>Catatan Driver</label><textarea id="kcCatatan"></textarea></div>' +
+        '</form>';
+        var foot = '<button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>' +
+          '<button type="button" id="btnSaveKc" class="btn btn-primary">Simpan Kondisi</button>';
+        openModal('Catat Kondisi Perjalanan Laut', body, foot, false);
+
+        document.getElementById('btnSaveKc').addEventListener('click', function () {
+          var btn = this; btn.disabled = true;
+          var payload = {
+            kondisi_uuid: uuidv4(),
+            rujukan_uuid: rujUuid,
+            tugas_uuid: tugasUuid || '',
+            status_kondisi: document.getElementById('kcStatus').value,
+            kondisi_cuaca: document.getElementById('kcCuaca').value.trim(),
+            kondisi_gelombang: document.getElementById('kcGelombang').value.trim(),
+            kondisi_angin: document.getElementById('kcAngin').value.trim(),
+            waktu_keberangkatan: fromDatetimeLocalValue(document.getElementById('kcBerangkat').value),
+            waktu_kedatangan: document.getElementById('kcTiba').value ? fromDatetimeLocalValue(document.getElementById('kcTiba').value) : '',
+            kendala: document.getElementById('kcKendala').value.trim(),
+            alasan_terlambat: document.getElementById('kcTelat').value.trim(),
+            catatan_driver: document.getElementById('kcCatatan').value.trim(),
+            recorded_at: nowWitString()
+          };
+          enqueueSync('saveTripCondition', 'Kondisi laut: ' + payload.status_kondisi, payload, payload.kondisi_uuid).then(function () {
+            closeModal();
+            toast('Kondisi perjalanan laut tersimpan.', '');
+            if (state.route === 'detail') loadReferralV2Panels(rujUuid);
+          }).catch(function (err) { btn.disabled = false; toast(err.message, 'error'); });
+        });
+      }
+
+      function openUploadDocumentModal(rujUuid) {
+        if (!state.online) { toast('Upload dokumen PDF memerlukan koneksi online.', 'error'); return; }
+        var body = '<form class="form-grid" novalidate>' +
+          '<div class="field"><label>Pilih File PDF (Maks. 5 MB) <span class="req">*</span></label><input id="docFile" type="file" accept="application/pdf,.pdf"></div>' +
+          '<div class="field"><label>Kategori Dokumen</label><select id="docKat"><option value="Surat Rujukan">Surat Rujukan</option><option value="Hasil Laboratorium">Hasil Laboratorium</option><option value="Resume Medis">Resume Medis</option><option value="Kartu BPJS / Identitas">Kartu BPJS / Identitas</option><option value="Lainnya">Lainnya</option></select></div>' +
+          '<div class="field"><label>Keterangan</label><input id="docKet" type="text" placeholder="Catatan dokumen (opsional)"></div>' +
+          '<div class="status-strip info"><span>File disimpan secara <b>PRIVAT</b> di Google Drive tanpa link publik. Akses diperiksa oleh autentikasi backend SIPERLA.</span></div>' +
+        '</form>';
+        var foot = '<button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>' +
+          '<button type="button" id="btnDoUploadDoc" class="btn btn-primary">Upload PDF</button>';
+        openModal('Upload Dokumen Rujukan (PDF)', body, foot, false);
+
+        document.getElementById('btnDoUploadDoc').addEventListener('click', function () {
+          var fi = document.getElementById('docFile');
+          if (!fi.files || !fi.files[0]) { toast('Pilih file PDF terlebih dahulu.', 'error'); return; }
+          var file = fi.files[0];
+          if (file.size > 5 * 1024 * 1024) { toast('Ukuran file melebihi batas 5 MB.', 'error'); return; }
+          var btn = this; btn.disabled = true; btn.textContent = 'Mengunggah...';
+          var reader = new FileReader();
+          reader.onload = function () {
+            callApi('uploadReferralDocument', {
+              rujukan_uuid: rujUuid,
+              nama_dokumen: file.name,
+              kategori: document.getElementById('docKat').value,
+              keterangan: document.getElementById('docKet').value.trim(),
+              mime_type: 'application/pdf',
+              base64: reader.result
+            }).then(function (res) {
+              btn.disabled = false; btn.textContent = 'Upload PDF';
+              if (!res || !res.ok) { toast((res && res.message) || 'Gagal mengunggah PDF.', 'error'); return; }
+              closeModal();
+              toast(res.message, '');
+              loadReferralV2Panels(rujUuid);
+            }).catch(function (err) {
+              btn.disabled = false; btn.textContent = 'Upload PDF';
+              toast(err.message, 'error');
+            });
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      function openDocumentPreviewModal(docUuid, downloadOnly) {
+        if (!state.online) { toast('Akses dokumen PDF privat memerlukan koneksi online.', 'error'); return; }
+        toast('Mengambil dokumen secara aman...', '');
+        callApi('downloadReferralDocument', { dokumen_uuid: docUuid }).then(function (res) {
+          if (!res || !res.ok) { toast((res && res.message) || 'Gagal membuka dokumen.', 'error'); return; }
+          var byteChars = atob(res.base64);
+          var byteNums = new Array(byteChars.length);
+          for (var i = 0; i < byteChars.length; i++) byteNums[i] = byteChars.charCodeAt(i);
+          var blob = new Blob([new Uint8Array(byteNums)], { type: 'application/pdf' });
+          var url = URL.createObjectURL(blob);
+          if (downloadOnly) {
+            var a = document.createElement('a');
+            a.href = url;
+            a.download = res.nama_dokumen || 'dokumen-rujukan.pdf';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(function () { URL.revokeObjectURL(url); }, 3000);
+          } else {
+            openModal('Pratinjau PDF — ' + (res.nama_dokumen || 'Dokumen'),
+              '<iframe src="' + url + '" style="width:100%;height:70vh;border:0;border-radius:8px;"></iframe>',
+              '<a class="btn btn-primary" href="' + url + '" download="' + esc(res.nama_dokumen || 'dokumen.pdf') + '">Unduh PDF</a>' +
+              '<button type="button" class="btn btn-outline" data-action="close-modal">Tutup</button>', true);
+          }
+        }).catch(function (err) { toast(err.message, 'error'); });
+      }
+
+      /* ---------- DRIVER AMBULANS LAUT & PSC DASHBOARD + GPS ---------- */
+      function loadDriverDashboardView() {
+        var container = document.getElementById('viewContainer');
+        if (!state.online) {
+          renderDriverFromCache();
+          return;
+        }
+        callApi('getMyTasks', {}).then(function (res) {
+          if (!res || !res.ok) { container.innerHTML = '<div class="card"><div class="card-body">' + esc((res && res.message) || 'Gagal memuat tugas.') + '</div></div>'; return; }
+          state.driverTasks = res.tasks || [];
+          securePut('meta', 'key', 'driverTasks', state.driverTasks).catch(function () {});
+          renderDriverView();
+        }).catch(function () { renderDriverFromCache(); });
+      }
+
+      function renderDriverFromCache() {
+        secureGet('meta', 'driverTasks').then(function (cached) {
+          state.driverTasks = cached || [];
+          renderDriverView();
+        });
+      }
+
+      function renderDriverView() {
+        var container = document.getElementById('viewContainer');
+        var isLaut = state.user.role === 'DRIVER_LAUT';
+        var statuses = isLaut ? LAUT_STATUS_LIST : PSC_STATUS_LIST;
+        var tasks = state.driverTasks || [];
+        var gpsCls = gpsRuntime.watchId !== null ? 'badge-green' : 'badge-gray';
+
+        var html = '<div class="page-header"><div><h2>' + (isLaut ? 'Tugas Driver Ambulans Laut' : 'Tugas Driver Ambulans PSC') + '</h2>' +
+          '<p>' + esc(state.user.nama_lengkap) + (state.user.identitas_kendaraan ? ' • ' + esc(state.user.identitas_kendaraan) : '') + '</p></div>' +
+          '<div class="toolbar">' +
+            '<select id="driverReadinessSel" style="min-height:40px;padding:6px 10px;border:1.5px solid var(--line-strong);border-radius:9px;">' +
+              '<option value="SIAP"' + (state.user.status_kesiapan === 'SIAP' ? ' selected' : '') + '>SIAP</option>' +
+              '<option value="BERTUGAS"' + (state.user.status_kesiapan === 'BERTUGAS' ? ' selected' : '') + '>BERTUGAS</option>' +
+              '<option value="ISTIRAHAT"' + (state.user.status_kesiapan === 'ISTIRAHAT' ? ' selected' : '') + '>ISTIRAHAT</option>' +
+              '<option value="OFF"' + (state.user.status_kesiapan === 'OFF' ? ' selected' : '') + '>OFF</option>' +
+            '</select>' +
+            '<button type="button" class="btn btn-outline btn-sm" data-action="refresh-driver-tasks">' + ICONS.sync + 'Perbarui</button>' +
+          '</div></div>';
+
+        // Panel Status GPS Global Driver
+        html += '<div class="card"><div class="card-body"><div class="gps-box">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+            '<div><strong>Status GPS Perangkat: </strong><span class="badge ' + gpsCls + '">' + esc(gpsRuntime.stateLabel) + '</span></div>' +
+            '<div class="toolbar">' +
+              '<button type="button" class="btn btn-outline btn-sm" data-action="toggle-wakelock">' + (gpsRuntime.wakeLock ? 'Matikan Jaga Layar' : 'Jaga Layar Menyala') + '</button>' +
+              '<button type="button" class="btn btn-outline btn-sm" data-action="sync-gps-now">Kirim GPS Antre</button>' +
+              (gpsRuntime.watchId !== null ? '<button type="button" class="btn btn-danger btn-sm" data-gps-stop="1">Akhiri Pelacakan GPS</button>' : '') +
+            '</div>' +
+          '</div>' +
+          (gpsRuntime.lastPoint ? '<div class="ref-meta" style="margin-top:6px;">Koordinat terakhir: <strong>' + gpsRuntime.lastPoint.latitude.toFixed(5) + ', ' + gpsRuntime.lastPoint.longitude.toFixed(5) + '</strong> &bull; Akurasi ±' + Math.round(gpsRuntime.lastPoint.accuracy_m || 0) + ' m &bull; ' + esc(gpsRuntime.lastPoint.recorded_at) + ' WIT</div>' : '') +
+          '<div style="font-size:11.5px;color:var(--muted);margin-top:6px;">Catatan: GPS browser HP Android dapat dijeda oleh sistem apabila layar terkunci atau aplikasi pindah ke latar belakang.</div>' +
+        '</div></div></div>';
+
+        if (tasks.length === 0) {
+          html += '<div class="card"><div class="card-body"><div class="empty-state">' + ICONS.ship + '<strong>Belum ada penugasan</strong>Tugas rujukan yang diberikan kepada Anda akan muncul di sini.</div></div></div>';
+        } else {
+          for (var i = 0; i < tasks.length; i++) {
+            var t = tasks[i];
+            var stOpts = '';
+            for (var s = 0; s < statuses.length; s++) {
+              stOpts += '<option value="' + statuses[s] + '"' + (t.status_perjalanan === statuses[s] ? ' selected' : '') + '>' + (s + 1) + '. ' + niceStatus(statuses[s]) + '</option>';
+            }
+            html += '<div class="card"><div class="card-body">' +
+              '<div class="ref-top"><div><h4 class="ref-name">' + esc(t.no_rujukan) + '</h4>' +
+              '<div class="ref-meta">' + esc(t.rute_atau_pelabuhan) + ' &rarr; ' + esc(t.tujuan_pengantaran) + (t.nama_kapal ? ' &bull; ' + esc(t.nama_kapal) : '') + '</div></div>' +
+              '<div style="display:flex;gap:5px;flex-wrap:wrap;"><span class="badge badge-' + (t.status_tugas === 'DITERIMA' ? 'green' : (t.status_tugas === 'DITOLAK' ? 'red' : 'amber')) + '">' + esc(niceStatus(t.status_tugas)) + '</span><span class="badge badge-navy">' + esc(niceStatus(t.status_perjalanan)) + '</span></div></div>' +
+              (t.catatan ? '<div class="ref-meta" style="margin-top:4px;">Catatan: ' + esc(t.catatan) + '</div>' : '') +
+              '<div class="ref-actions" style="margin-top:12px;">';
+
+            if (t.status_tugas === 'MENUNGGU_RESPON') {
+              html += '<button type="button" class="btn btn-primary btn-lg" data-drv-respond="' + esc(t.tugas_uuid) + '" data-decision="DITERIMA">Terima Tugas</button>' +
+                '<button type="button" class="btn btn-danger" data-drv-respond="' + esc(t.tugas_uuid) + '" data-decision="DITOLAK">Tolak Tugas</button>';
+            } else if (t.status_tugas === 'DITERIMA' && t.status_perjalanan !== 'SELESAI') {
+              html += '<select id="selSt_' + esc(t.tugas_uuid) + '" style="min-height:44px;padding:8px;border:1.5px solid var(--line-strong);border-radius:8px;flex:1;min-width:200px;">' + stOpts + '</select>' +
+                '<button type="button" class="btn btn-navy" data-drv-status-save="' + esc(t.tugas_uuid) + '">Update Status</button>' +
+                (gpsRuntime.activeTaskUuid === t.tugas_uuid && gpsRuntime.watchId !== null
+                  ? '<button type="button" class="btn btn-danger" data-gps-stop="1">Stop GPS</button>'
+                  : '<button type="button" class="btn btn-primary" data-gps-start="' + esc(t.tugas_uuid) + '">Mulai Pelacakan GPS</button>') +
+                (isLaut ? '<button type="button" class="btn btn-outline" data-add-cond="' + esc(t.rujukan_uuid) + '" data-cond-task="' + esc(t.tugas_uuid) + '">Kondisi Laut</button>' : '');
+            }
+            html += '</div></div></div>';
+          }
+        }
+        container.innerHTML = html;
+
+        var rs = document.getElementById('driverReadinessSel');
+        if (rs) {
+          rs.addEventListener('change', function () {
+            if (!state.online) { toast('Perlu online untuk mengubah status kesiapan.', 'warn'); return; }
+            callApi('updateDriverReadiness', { status_kesiapan: rs.value }).then(function (r) {
+              if (r && r.ok) { state.user.status_kesiapan = r.status_kesiapan; toast('Status kesiapan diperbarui: ' + r.status_kesiapan, ''); }
+            }).catch(function () {});
+          });
+        }
+      }
+
+      function handleDriverRespondClick(tugasUuid, decision) {
+        if (decision === 'DITOLAK') {
+          openModal('Tolak Penugasan',
+            '<div class="field"><label>Alasan Penolakan <span class="req">*</span></label><textarea id="drvRejectReason" placeholder="Tuliskan alasan penolakan tugas..."></textarea></div>',
+            '<button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>' +
+            '<button type="button" id="btnConfirmReject" class="btn btn-danger">Kirim Penolakan</button>', false);
+          document.getElementById('btnConfirmReject').addEventListener('click', function () {
+            var reason = document.getElementById('drvRejectReason').value.trim();
+            if (!reason) { toast('Alasan penolakan wajib diisi.', 'error'); return; }
+            closeModal();
+            enqueueSync('respondAmbulanceTask', 'Tolak tugas ambulans', { tugas_uuid: tugasUuid, decision: 'DITOLAK', alasan_tolak: reason, device_timestamp: nowWitString() }, uuidv4()).then(function () {
+              toast('Penolakan dicatat.', '');
+              setTimeout(loadDriverDashboardView, 600);
+            });
+          });
+          return;
+        }
+        enqueueSync('respondAmbulanceTask', 'Terima tugas ambulans', { tugas_uuid: tugasUuid, decision: 'DITERIMA', device_timestamp: nowWitString() }, uuidv4()).then(function () {
+          toast('Tugas diterima. Anda dapat memulai pelacakan GPS saat berangkat.', '');
+          setTimeout(loadDriverDashboardView, 600);
+        });
+      }
+
+      function handleDriverStatusSave(tugasUuid) {
+        var sel = document.getElementById('selSt_' + tugasUuid);
+        if (!sel) return;
+        var st = sel.value;
+        enqueueSync('updateAmbulanceStatus', 'Status perjalanan: ' + niceStatus(st), { tugas_uuid: tugasUuid, status_perjalanan: st, device_timestamp: nowWitString() }, uuidv4()).then(function () {
+          toast('Status perjalanan diperbarui: ' + niceStatus(st), '');
+          if (st === 'SELESAI' && gpsRuntime.activeTaskUuid === tugasUuid) stopGpsTracking();
+          setTimeout(loadDriverDashboardView, 600);
+        });
+      }
+
+      function startGpsTracking(tugasUuid) {
+        if (!navigator.geolocation) {
+          toast('Browser ini tidak mendukung fitur Geolocation GPS.', 'error');
+          return;
+        }
+        stopGpsTracking();
+        gpsRuntime.activeTaskUuid = tugasUuid;
+        gpsRuntime.stateLabel = 'MENUNGGU IZIN LOKASI';
+        renderDriverView();
+
+        gpsRuntime.watchId = navigator.geolocation.watchPosition(function (pos) {
+          var acc = pos.coords.accuracy || 999;
+          gpsRuntime.lastPoint = {
+            gps_uuid: uuidv4(),
+            tugas_uuid: tugasUuid,
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            accuracy_m: acc,
+            speed: pos.coords.speed || '',
+            heading: pos.coords.heading || '',
+            recorded_at: nowWitString()
+          };
+          gpsRuntime.stateLabel = !state.online ? 'INTERNET TERPUTUS (GPS DISIMPAN LOKAL)' : (acc > 100 ? 'SINYAL GPS LEMAH' : 'GPS AKTIF');
+
+          var nowMs = Date.now();
+          if (nowMs - gpsRuntime.lastSentMs >= 15000 || gpsRuntime.lastSentMs === 0) {
+            gpsRuntime.lastSentMs = nowMs;
+            var pt = gpsRuntime.lastPoint;
+            securePut('gpsQueue', 'gps_uuid', pt.gps_uuid, pt).then(function () {
+              if (state.online) syncGpsQueueNow(false);
+            }).catch(function () {});
+          }
+          if (state.route === 'driver') renderDriverView();
+        }, function (err) {
+          if (err && err.code === 1) gpsRuntime.stateLabel = 'GPS TIDAK AKTIF (IZIN DITOLAK)';
+          else gpsRuntime.stateLabel = 'SINYAL GPS LEMAH / ERROR';
+          toast('GPS: ' + (err && err.message ? err.message : 'Izin lokasi ditolak.'), 'error');
+          if (state.route === 'driver') renderDriverView();
+        }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
+      }
+
+      function stopGpsTracking() {
+        if (gpsRuntime.watchId !== null && navigator.geolocation) {
+          navigator.geolocation.clearWatch(gpsRuntime.watchId);
+        }
+        gpsRuntime.watchId = null;
+        gpsRuntime.stateLabel = 'GPS TIDAK AKTIF';
+        if (state.route === 'driver') renderDriverView();
+      }
+
+      function syncGpsQueueNow(manual) {
+        if (!state.online || !state.token) {
+          if (manual) toast('Tidak ada koneksi internet. Titik GPS tetap tersimpan di IndexedDB.', 'warn');
+          return Promise.resolve();
+        }
+        return secureAll('gpsQueue').then(function (pts) {
+          if (!pts || pts.length === 0) {
+            if (manual) toast('Semua titik GPS sudah tersinkronisasi.', '');
+            return;
+          }
+          var batch = pts.slice(0, 40);
+          return callApi('saveGpsBatch', { points: batch }).then(function (res) {
+            if (res && res.ok) {
+              var dels = batch.map(function (p) { return idbRawDelete('gpsQueue', p.gps_uuid); });
+              return Promise.all(dels).then(function () {
+                if (manual) toast((res.saved || 0) + ' titik GPS terkirim (' + (res.duplicates || 0) + ' duplikat diabaikan).', '');
+              });
+            }
+          });
+        }).catch(function () {});
+      }
+
+      function toggleScreenWakeLock() {
+        if (gpsRuntime.wakeLock) {
+          gpsRuntime.wakeLock.release().catch(function () {});
+          gpsRuntime.wakeLock = null;
+          if (state.route === 'driver') renderDriverView();
+          return;
+        }
+        if ('wakeLock' in navigator) {
+          navigator.wakeLock.request('screen').then(function (lock) {
+            gpsRuntime.wakeLock = lock;
+            toast('Layar dijaga tetap menyala selama pelacakan GPS.', '');
+            if (state.route === 'driver') renderDriverView();
+          }).catch(function () {
+            toast('Wake Lock tidak diizinkan browser ini.', 'warn');
+          });
+        } else {
+          toast('Browser tidak mendukung Wake Lock.', 'warn');
+        }
+      }
+
+      /* ---------- PETA PEMANTAUAN KEDUA AMBULANS (LEAFLET + FALLBACK SVG) ---------- */
+      function ensureLeafletLoaded(cb) {
+        if (window.L) { cb(true); return; }
+        if (!state.online) { cb(false); return; }
+        var css = document.createElement('link');
+        css.rel = 'stylesheet';
+        css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+        document.head.appendChild(css);
+        var sc = document.createElement('script');
+        sc.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+        sc.onload = function () { cb(true); };
+        sc.onerror = function () { cb(false); };
+        document.head.appendChild(sc);
+      }
+
+      function renderOfflineCorridorSvg(vehicles) {
+        // Proyeksi sederhana koridor laut Pulau Mayau (1.3167, 126.3833) <-> Ternate (0.7833, 127.3833)
+        var minLat = 0.65, maxLat = 1.45, minLng = 126.25, maxLng = 127.55;
+        var W = 640, H = 340;
+        function px(lng) { return 40 + ((lng - minLng) / (maxLng - minLng)) * (W - 80); }
+        function py(lat) { return H - 40 - ((lat - minLat) / (maxLat - minLat)) * (H - 80); }
+        var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:100%;background:#E6F0F8;">' +
+          '<line x1="' + px(126.3833) + '" y1="' + py(1.3167) + '" x2="' + px(127.3833) + '" y2="' + py(0.7833) + '" stroke="#9FB3C8" stroke-dasharray="6 4" stroke-width="2"/>' +
+          '<circle cx="' + px(126.3833) + '" cy="' + py(1.3167) + '" r="8" fill="#0F2942"/><text x="' + (px(126.3833) + 12) + '" y="' + (py(1.3167) + 4) + '" font-size="12" font-weight="700" fill="#0F2942">Pulau Mayau</text>' +
+          '<circle cx="' + px(127.3833) + '" cy="' + py(0.7833) + '" r="8" fill="#0D7A5F"/><text x="' + (px(127.3833) - 65) + '" y="' + (py(0.7833) + 22) + '" font-size="12" font-weight="700" fill="#0D7A5F">Kota Ternate</text>';
+        for (var i = 0; i < vehicles.length; i++) {
+          var v = vehicles[i];
+          if (!v.latest_point) continue;
+          var x = Math.max(20, Math.min(W - 20, px(v.latest_point.longitude)));
+          var y = Math.max(20, Math.min(H - 20, py(v.latest_point.latitude)));
+          var col = v.jenis_ambulans === 'LAUT' ? '#0F2942' : '#B45309';
+          svg += '<circle cx="' + x + '" cy="' + y + '" r="9" fill="' + col + '" stroke="#fff" stroke-width="2"/><text x="' + (x + 11) + '" y="' + (y + 4) + '" font-size="11" font-weight="700" fill="' + col + '">' + esc(v.jenis_ambulans + ' ' + v.no_rujukan) + '</text>';
+        }
+        svg += '<text x="16" y="24" font-size="11" fill="#486581">Mode Peta Koordinat (Offline / Fallback Radar Koridor Mayau - Ternate)</text></svg>';
+        return svg;
+      }
+
+      function loadFleetMapView() {
+        var container = document.getElementById('viewContainer');
+        if (!state.online) {
+          container.innerHTML = '<div class="card"><div class="card-body">Peta pemantauan langsung memerlukan koneksi internet. GPS terbaru dari server akan tampil saat kembali online.</div></div>';
+          return;
+        }
+        callApi('getFleetMapData', {}).then(function (res) {
+          if (!res || !res.ok) { container.innerHTML = '<div class="card"><div class="card-body">' + esc((res && res.message) || 'Gagal memuat peta GPS.') + '</div></div>'; return; }
+          var vehicles = res.vehicles || [];
+          var html = '<div class="page-header"><div><h2>Peta Pemantauan Ambulans Laut &amp; PSC</h2><p>Update server: ' + esc(res.serverTime || '-') + ' WIT &bull; Mendukung rute Mayau ↔ Ternate</p></div>' +
+            '<button type="button" class="btn btn-navy btn-sm" data-action="refresh-fleetmap">' + ICONS.sync + 'Perbarui Posisi</button></div>' +
+            '<div class="card"><div class="card-body"><div id="fleetMapCanvas" class="fleet-map-box"></div></div></div>' +
+            '<div class="card"><div class="card-head"><h3>Daftar Armada Ditugaskan (' + vehicles.length + ')</h3></div><div class="card-body">';
+
+          if (vehicles.length === 0) {
+            html += '<div style="color:var(--muted);">Belum ada penugasan ambulans aktif.</div>';
+          } else {
+            html += '<div class="table-wrap"><table><thead><tr><th>Ambulans / Rujukan</th><th>Driver &amp; WA</th><th>Status Perjalanan</th><th>Status GPS</th><th>Koordinat &amp; Update Terakhir</th></tr></thead><tbody>';
+            for (var i = 0; i < vehicles.length; i++) {
+              var v = vehicles[i];
+              var lp = v.latest_point;
+              var gpsBadge = v.gps_state === 'AKTIF' ? '<span class="badge badge-green">GPS AKTIF</span>' : (v.gps_state === 'LOKASI_TERAKHIR' ? '<span class="badge badge-amber">LOKASI TERAKHIR DIKETAHUI</span>' : '<span class="badge badge-gray">GPS TIDAK AKTIF</span>');
+              html += '<tr><td><strong>' + esc(v.jenis_ambulans) + '</strong> &bull; ' + esc(v.no_rujukan) + '</td>' +
+                '<td>' + esc(v.driver_nama) + (v.driver_hp_wa ? '<br><button type="button" class="btn wa-btn btn-sm" style="min-height:28px;margin-top:3px;" data-wa-phone="' + esc(v.driver_hp_wa) + '" data-wa-name="' + esc(v.driver_nama) + '" data-wa-msg="' + esc('Yth. ' + v.driver_nama + ', mohon pembaruan status perjalanan rujukan ' + v.no_rujukan + ' melalui SIPERLA.') + '" data-wa-jenis="WA_REMINDER" data-wa-ruj="' + esc(v.rujukan_uuid) + '" data-wa-noruj="' + esc(v.no_rujukan) + '">WA Driver</button>' : '') + '</td>' +
+                '<td><span class="badge badge-navy">' + esc(niceStatus(v.status_perjalanan)) + '</span></td>' +
+                '<td>' + gpsBadge + '</td>' +
+                '<td>' + (lp ? (lp.latitude.toFixed(5) + ', ' + lp.longitude.toFixed(5) + '<br><span style="font-size:11px;color:var(--muted);">±' + Math.round(lp.accuracy_m || 0) + 'm • ' + esc(lp.recorded_at) + '</span>') : 'Belum ada titik GPS') + '</td></tr>';
+            }
+            html += '</tbody></table></div>';
+          }
+          html += '</div></div>';
+          container.innerHTML = html;
+
+          var box = document.getElementById('fleetMapCanvas');
+          ensureLeafletLoaded(function (ok) {
+            if (!ok || !window.L || !box) {
+              if (box) box.innerHTML = renderOfflineCorridorSvg(vehicles);
+              return;
+            }
+            var map = window.L.map(box).setView([1.05, 126.9], 9);
+            window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '&copy; OpenStreetMap' }).addTo(map);
+            var bounds = [[1.3167, 126.3833], [0.7833, 127.3833]];
+            window.L.marker([1.3167, 126.3833]).addTo(map).bindPopup('<b>BLUD Puskesmas Mayau</b>');
+            window.L.marker([0.7833, 127.3833]).addTo(map).bindPopup('<b>Kota Ternate (Pelabuhan / RS / Rumah Bahim)</b>');
+            for (var vIdx = 0; vIdx < vehicles.length; vIdx++) {
+              var vh = vehicles[vIdx];
+              if (!vh.latest_point) continue;
+              var ll = [vh.latest_point.latitude, vh.latest_point.longitude];
+              bounds.push(ll);
+              var color = vh.jenis_ambulans === 'LAUT' ? '#0F2942' : '#B45309';
+              if (vh.trail && vh.trail.length > 1) {
+                var latlngs = vh.trail.map(function (tp) { return [tp.latitude, tp.longitude]; });
+                window.L.polyline(latlngs, { color: color, weight: 3, opacity: 0.7 }).addTo(map);
+              }
+              window.L.circleMarker(ll, { radius: 9, color: '#fff', weight: 2, fillColor: color, fillOpacity: 0.95 })
+                .addTo(map)
+                .bindPopup('<b>Ambulans ' + esc(vh.jenis_ambulans) + '</b><br>' + esc(vh.driver_nama) + '<br>Rujukan: ' + esc(vh.no_rujukan) + '<br>Status: ' + esc(niceStatus(vh.status_perjalanan)) + '<br>GPS: ' + esc(vh.gps_state) + '<br>Akurasi: ±' + Math.round(vh.latest_point.accuracy_m || 0) + 'm<br>Update: ' + esc(vh.latest_point.recorded_at));
+            }
+            map.fitBounds(bounds, { padding: [26, 26] });
+          });
+        }).catch(function (err) {
+          container.innerHTML = '<div class="card"><div class="card-body">' + esc(err.message) + '</div></div>';
+        });
+      }
+
+      /* ---------- MODUL RUMAH BAHIM ---------- */
+      function loadBahimView() {
+        var container = document.getElementById('viewContainer');
+        if (!state.online) {
+          container.innerHTML = '<div class="card"><div class="card-body">Modul Rumah Bahim memerlukan koneksi online agar pencegahan pemesanan ganda akurat.</div></div>';
+          return;
+        }
+        callApi('getBahimOverview', {}).then(function (res) {
+          if (!res || !res.ok) { container.innerHTML = '<div class="card"><div class="card-body">' + esc((res && res.message) || 'Gagal memuat Rumah Bahim.') + '</div></div>'; return; }
+          state.bahimData = res;
+          var sum = res.summary || {};
+          var beds = res.beds || [];
+          var reservations = res.reservations || [];
+          var staff = res.staff || [];
+          var canManageBed = state.user.role === 'ADMIN' || state.user.role === 'PETUGAS_BAHIM';
+          var canReserve = state.user.role === 'ADMIN' || state.user.role === 'PETUGAS' || state.user.role === 'PETUGAS_BAHIM';
+
+          var html = '<div class="page-header"><div><h2>Pengelolaan Rumah Bahim</h2><p>Fasilitas singgah sementara pasien &amp; keluarga pendamping rujukan.</p></div>' +
+            '<div class="toolbar">' +
+              (canManageBed ? '<button type="button" class="btn btn-navy btn-sm" data-action="open-add-bed">+ Tambah Bed</button>' : '') +
+              (canReserve ? '<button type="button" class="btn btn-primary btn-sm" data-action="open-new-reservasi">+ Ajukan Reservasi</button>' : '') +
+              '<button type="button" class="btn btn-outline btn-sm" data-action="refresh-bahim">' + ICONS.sync + 'Refresh</button>' +
+            '</div></div>';
+
+          html += '<div class="kpi-grid cols-4">' +
+            '<div class="kpi-card accent-navy"><span class="kpi-label">Total Bed</span><span class="kpi-val">' + (sum.total || 0) + '</span></div>' +
+            '<div class="kpi-card accent-green"><span class="kpi-label">Tersedia</span><span class="kpi-val">' + (sum.tersedia || 0) + '</span></div>' +
+            '<div class="kpi-card accent-amber"><span class="kpi-label">Dipesan</span><span class="kpi-val">' + (sum.dipesan || 0) + '</span></div>' +
+            '<div class="kpi-card accent-red"><span class="kpi-label">Ditempati</span><span class="kpi-val">' + (sum.ditempati || 0) + '</span></div>' +
+          '</div>';
+
+          html += '<div class="card"><div class="card-head"><h3>Daftar Kamar &amp; Tempat Tidur</h3></div><div class="card-body">';
+          if (beds.length === 0) {
+            html += '<div style="color:var(--muted);">Belum ada data kamar/tempat tidur. Tambahkan lewat tombol <b>+ Tambah Bed</b>.</div>';
+          } else {
+            html += '<div class="bed-grid">';
+            for (var i = 0; i < beds.length; i++) {
+              var b = beds[i];
+              html += '<div class="bed-card st-' + esc(b.status_bed) + '"><strong>' + esc(b.nama_kamar) + '</strong><br><span style="font-size:12px;">Bed ' + esc(b.nomor_bed) + ' • Kapasitas ' + esc(b.kapasitas) + '</span><br>' +
+                '<div style="margin-top:6px;"><span class="badge badge-' + (b.status_bed === 'TERSEDIA' ? 'green' : (b.status_bed === 'DIPESAN' ? 'amber' : (b.status_bed === 'DITEMPATI' ? 'red' : 'gray'))) + '">' + esc(niceStatus(b.status_bed)) + '</span></div>' +
+                (canManageBed ? '<button type="button" class="btn btn-outline btn-sm" style="margin-top:8px;width:100%;" data-edit-bed="' + esc(b.bed_uuid) + '">Ubah Status</button>' : '') +
+              '</div>';
+            }
+            html += '</div>';
+          }
+          html += '</div></div>';
+
+          html += '<div class="card"><div class="card-head"><h3>Reservasi Rumah Bahim (' + reservations.length + ')</h3></div><div class="card-body">';
+          if (reservations.length === 0) {
+            html += '<div style="color:var(--muted);">Belum ada permintaan reservasi.</div>';
+          } else {
+            html += '<div class="table-wrap"><table><thead><tr><th>Rujukan / Pasien</th><th>Kamar &amp; Bed</th><th>Tanggal</th><th>Status</th><th>Aksi</th></tr></thead><tbody>';
+            for (var j = 0; j < reservations.length; j++) {
+              var rv = reservations[j];
+              html += '<tr><td><strong>' + esc(rv.no_rujukan) + '</strong><br>' + esc(rv.nama_pasien) + '</td><td>' + esc(rv.label_kamar_bed) + '</td><td>' + esc(rv.tgl_rencana_masuk + ' s/d ' + rv.tgl_rencana_keluar) + '</td>' +
+                '<td><span class="badge badge-' + (rv.status_reservasi === 'CHECK_IN' ? 'green' : (rv.status_reservasi === 'DITOLAK' || rv.status_reservasi === 'DIBATALKAN' ? 'red' : 'amber')) + '">' + esc(niceStatus(rv.status_reservasi)) + '</span>' + (rv.alasan_tolak ? '<br><span style="font-size:11px;color:var(--red);">' + esc(rv.alasan_tolak) + '</span>' : '') + '</td>' +
+                '<td><div style="display:flex;gap:5px;flex-wrap:wrap;">' +
+                  (canManageBed && rv.status_reservasi === 'DIAJUKAN' ? '<button type="button" class="btn btn-primary btn-sm" data-bahim-act="SETUJUI" data-bahim-id="' + esc(rv.reservasi_uuid) + '">Setujui</button><button type="button" class="btn btn-danger btn-sm" data-bahim-act="TOLAK" data-bahim-id="' + esc(rv.reservasi_uuid) + '">Tolak</button>' : '') +
+                  (canManageBed && (rv.status_reservasi === 'DISETUJUI' || rv.status_reservasi === 'DIAJUKAN') ? '<button type="button" class="btn btn-navy btn-sm" data-bahim-act="CHECK_IN" data-bahim-id="' + esc(rv.reservasi_uuid) + '">Check-In</button>' : '') +
+                  (canManageBed && rv.status_reservasi === 'CHECK_IN' ? '<button type="button" class="btn btn-primary btn-sm" data-bahim-act="CHECK_OUT" data-bahim-id="' + esc(rv.reservasi_uuid) + '">Check-Out</button>' : '') +
+                  (canReserve && (rv.status_reservasi === 'DIAJUKAN' || rv.status_reservasi === 'DISETUJUI') ? '<button type="button" class="btn btn-outline btn-sm" data-bahim-act="BATALKAN" data-bahim-id="' + esc(rv.reservasi_uuid) + '">Batal</button>' : '') +
+                '</div></td></tr>';
+            }
+            html += '</tbody></table></div>';
+          }
+          html += '</div></div>';
+
+          html += '<div class="card"><div class="card-head"><h3>Petugas Piket Rumah Bahim</h3></div><div class="card-body">';
+          if (staff.length === 0) {
+            html += '<div style="color:var(--muted);">Belum ada akun PETUGAS_BAHIM aktif. Tambahkan melalui menu Kelola Akun Admin.</div>';
+          } else {
+            html += '<div class="table-wrap"><table><thead><tr><th>Nama</th><th>Jadwal Piket</th><th>Status</th><th>Kontak</th></tr></thead><tbody>';
+            for (var s = 0; s < staff.length; s++) {
+              var stf = staff[s];
+              html += '<tr><td><strong>' + esc(stf.nama_lengkap) + '</strong></td><td>' + esc(stf.jadwal_piket || '-') + '</td><td><span class="badge badge-green">' + esc(stf.status_kesiapan || 'SIAP') + '</span></td>' +
+                '<td>' + (stf.no_hp_wa ? '<button type="button" class="btn wa-btn btn-sm" data-wa-phone="' + esc(stf.no_hp_wa) + '" data-wa-name="' + esc(stf.nama_lengkap) + '" data-wa-msg="' + esc('Yth. Petugas Rumah Bahim (' + stf.nama_lengkap + '), mohon koordinasi terkait reservasi pasien rujukan SIPERLA.') + '" data-wa-jenis="WA_BAHIM">Hubungi WhatsApp</button>' : '-') + '</td></tr>';
+            }
+            html += '</tbody></table></div>';
+          }
+          html += '</div></div>';
+          container.innerHTML = html;
+        }).catch(function (err) {
+          container.innerHTML = '<div class="card"><div class="card-body">' + esc(err.message) + '</div></div>';
+        });
+      }
+
+      function openBahimBedModal(bedUuid) {
+        var beds = (state.bahimData && state.bahimData.beds) || [];
+        var b = null;
+        for (var i = 0; i < beds.length; i++) if (beds[i].bed_uuid === bedUuid) { b = beds[i]; break; }
+        var body = '<form class="form-grid" novalidate>' +
+          '<div class="form-grid cols-2">' +
+            '<div class="field"><label>Nama Kamar <span class="req">*</span></label><input id="bhKamar" type="text" value="' + esc(b ? b.nama_kamar : '') + '" placeholder="Contoh: Kamar Melati"></div>' +
+            '<div class="field"><label>Nomor Bed <span class="req">*</span></label><input id="bhNomor" type="text" value="' + esc(b ? b.nomor_bed : '') + '" placeholder="Contoh: 01"></div>' +
+          '</div>' +
+          '<div class="form-grid cols-2">' +
+            '<div class="field"><label>Kapasitas</label><input id="bhKap" type="number" min="1" value="' + esc(b ? b.kapasitas : '1') + '"></div>' +
+            '<div class="field"><label>Status Tempat Tidur</label><select id="bhStatus">' +
+              '<option value="TERSEDIA"' + (!b || b.status_bed === 'TERSEDIA' ? ' selected' : '') + '>TERSEDIA</option>' +
+              '<option value="DIPESAN"' + (b && b.status_bed === 'DIPESAN' ? ' selected' : '') + '>DIPESAN</option>' +
+              '<option value="DITEMPATI"' + (b && b.status_bed === 'DITEMPATI' ? ' selected' : '') + '>DITEMPATI</option>' +
+              '<option value="TIDAK_TERPAKAI"' + (b && b.status_bed === 'TIDAK_TERPAKAI' ? ' selected' : '') + '>TIDAK DAPAT DIGUNAKAN</option>' +
+            '</select></div>' +
+          '</div>' +
+          '<div class="field"><label>Catatan</label><input id="bhCat" type="text" value="' + esc(b ? b.catatan : '') + '"></div>' +
+        '</form>';
+        var foot = '<button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>' +
+          '<button type="button" id="btnSaveBed" class="btn btn-primary">Simpan Bed</button>';
+        openModal(b ? 'Ubah Status Tempat Tidur' : 'Tambah Tempat Tidur Rumah Bahim', body, foot, false);
+
+        document.getElementById('btnSaveBed').addEventListener('click', function () {
+          var btn = this; btn.disabled = true;
+          callApi('saveBahimBed', {
+            bed_uuid: bedUuid || '',
+            nama_kamar: document.getElementById('bhKamar').value.trim(),
+            nomor_bed: document.getElementById('bhNomor').value.trim(),
+            kapasitas: document.getElementById('bhKap').value.trim(),
+            status_bed: document.getElementById('bhStatus').value,
+            catatan: document.getElementById('bhCat').value.trim()
+          }).then(function (r) {
+            btn.disabled = false;
+            if (!r || !r.ok) { toast((r && r.message) || 'Gagal menyimpan.', 'error'); return; }
+            closeModal();
+            toast(r.message, '');
+            loadBahimView();
+          }).catch(function (err) { btn.disabled = false; toast(err.message, 'error'); });
+        });
+      }
+
+      function openBahimReservationModal(presetRuj) {
+        var beds = (state.bahimData && state.bahimData.beds) || [];
+        var rujOpts = '';
+        for (var i = 0; i < state.referrals.length; i++) {
+          var rf = state.referrals[i];
+          rujOpts += '<option value="' + esc(rf.rujukan_uuid) + '"' + (rf.rujukan_uuid === presetRuj ? ' selected' : '') + '>' + esc(rf.no_rujukan + ' — ' + ((rf.pasien && rf.pasien.nama_lengkap) || '-')) + '</option>';
+        }
+        var bedOpts = '';
+        for (var b = 0; b < beds.length; b++) {
+          if (beds[b].status_bed === 'TIDAK_TERPAKAI') continue;
+          bedOpts += '<option value="' + esc(beds[b].bed_uuid) + '">' + esc(beds[b].nama_kamar + ' - Bed ' + beds[b].nomor_bed + ' [' + beds[b].status_bed + ']') + '</option>';
+        }
+        if (!bedOpts) { toast('Belum ada tempat tidur yang tersedia untuk dipesan.', 'warn'); return; }
+        var today = nowWitString().substring(0, 10);
+        var body = '<form class="form-grid" novalidate>' +
+          '<div class="field"><label>Nomor Rujukan Pasien</label><select id="rvRuj">' + rujOpts + '</select></div>' +
+          '<div class="field"><label>Pilih Tempat Tidur</label><select id="rvBed">' + bedOpts + '</select></div>' +
+          '<div class="form-grid cols-2">' +
+            '<div class="field"><label>Tanggal Rencana Masuk</label><input id="rvIn" type="date" value="' + today + '"></div>' +
+            '<div class="field"><label>Tanggal Rencana Keluar</label><input id="rvOut" type="date" value="' + today + '"></div>' +
+          '</div>' +
+          '<div class="field"><label>Catatan</label><textarea id="rvCat" placeholder="Jumlah pendamping atau kebutuhan khusus"></textarea></div>' +
+        '</form>';
+        var foot = '<button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>' +
+          '<button type="button" id="btnSaveRes" class="btn btn-primary">Ajukan Reservasi</button>';
+        openModal('Ajukan Reservasi Rumah Bahim', body, foot, false);
+
+        document.getElementById('btnSaveRes').addEventListener('click', function () {
+          var btn = this; btn.disabled = true;
+          callApi('createBahimReservation', {
+            rujukan_uuid: document.getElementById('rvRuj').value,
+            bed_uuid: document.getElementById('rvBed').value,
+            tgl_rencana_masuk: document.getElementById('rvIn').value,
+            tgl_rencana_keluar: document.getElementById('rvOut').value,
+            catatan: document.getElementById('rvCat').value.trim()
+          }).then(function (r) {
+            btn.disabled = false;
+            if (!r || !r.ok) { toast((r && r.message) || 'Gagal reservasi.', 'error'); return; }
+            closeModal();
+            toast(r.message, '');
+            loadBahimView();
+          }).catch(function (err) { btn.disabled = false; toast(err.message, 'error'); });
+        });
+      }
+
+      function handleBahimActionClick(act, id) {
+        if (act === 'TOLAK') {
+          openModal('Tolak Reservasi Rumah Bahim',
+            '<div class="field"><label>Alasan Penolakan <span class="req">*</span></label><textarea id="bhTolak"></textarea></div>',
+            '<button type="button" class="btn btn-outline" data-action="close-modal">Batal</button>' +
+            '<button type="button" id="btnDoBhTolak" class="btn btn-danger">Tolak Reservasi</button>', false);
+          document.getElementById('btnDoBhTolak').addEventListener('click', function () {
+            var al = document.getElementById('bhTolak').value.trim();
+            if (!al) { toast('Alasan penolakan wajib diisi.', 'error'); return; }
+            callApi('actBahimReservation', { reservasi_uuid: id, action_type: 'TOLAK', alasan_tolak: al }).then(function (r) {
+              closeModal();
+              if (!r || !r.ok) { toast((r && r.message) || 'Gagal.', 'error'); return; }
+              toast(r.message, '');
+              loadBahimView();
+            }).catch(function (err) { toast(err.message, 'error'); });
+          });
+          return;
+        }
+        callApi('actBahimReservation', { reservasi_uuid: id, action_type: act }).then(function (r) {
+          if (!r || !r.ok) { toast((r && r.message) || 'Gagal.', 'error'); return; }
+          toast(r.message, '');
+          loadBahimView();
+        }).catch(function (err) { toast(err.message, 'error'); });
+      }
+
+      /* ---------- PERINGATAN OPERASIONAL ---------- */
+      function loadOperationalAlertsOnline() {
+        if (!state.online) return;
+        callApi('getOperationalAlerts', {}).then(function (res) {
+          if (res && res.ok) state.operationalAlerts = res.alerts || [];
+        }).catch(function () {});
+      }
+
+      /* ---------- LAPORAN REKAPITULASI & EKSPOR PDF / EXCEL (CSV) ---------- */
+      function viewReportsShell() {
+        var today = nowWitString().substring(0, 10);
+        var monthStart = today.substring(0, 7) + '-01';
+        return '<div class="page-header no-print"><div><h2>Laporan &amp; Rekapitulasi SIPERLA</h2><p>Filter harian, mingguan, bulanan, tujuan, pembiayaan BPJS/Umum, ambulans, &amp; Rumah Bahim.</p></div>' +
+          '<div class="toolbar">' +
+            '<button type="button" class="btn btn-outline btn-sm" data-action="export-report-csv">' + ICONS.download + 'Export Excel (CSV)</button>' +
+            '<button type="button" class="btn btn-primary btn-sm" data-action="print-report-recap">' + ICONS.print + 'Cetak / Simpan PDF</button>' +
+          '</div></div>' +
+          '<div class="card no-print"><div class="card-body"><div class="form-grid cols-3">' +
+            '<div class="field"><label>Dari Tanggal</label><input id="repFrom" type="date" value="' + monthStart + '"></div>' +
+            '<div class="field"><label>Sampai Tanggal</label><input id="repTo" type="date" value="' + today + '"></div>' +
+            '<div class="field"><label>Jenis Pembiayaan</label><select id="repBiaya"><option value="SEMUA">Semua</option><option value="BPJS">BPJS</option><option value="UMUM">Umum</option></select></div>' +
+            '<div class="field"><label>Status Rujukan</label><select id="repStatus"><option value="SEMUA">Semua</option><option value="DALAM_PERJALANAN">Dalam Perjalanan</option><option value="SELESAI">Selesai</option></select></div>' +
+            '<div class="field"><label>Tujuan Rujukan</label><input id="repTujuan" type="text" placeholder="Filter RS tujuan"></div>' +
+            '<div class="field" style="justify-content:flex-end;"><button type="button" class="btn btn-navy" data-action="run-report">Tampilkan Laporan</button></div>' +
+          '</div></div></div>' +
+          '<div id="reportResultBox"><div class="card"><div class="card-body">Memuat laporan...</div></div></div>';
+      }
+
+      function loadReportData() {
+        var box = document.getElementById('reportResultBox');
+        if (!box) return;
+        if (!state.online) { box.innerHTML = '<div class="card"><div class="card-body">Laporan rekapitulasi server memerlukan koneksi online.</div></div>'; return; }
+        callApi('getReportSummary', {
+          from_date: document.getElementById('repFrom') ? document.getElementById('repFrom').value : '',
+          to_date: document.getElementById('repTo') ? document.getElementById('repTo').value : '',
+          jenis_pembiayaan: document.getElementById('repBiaya') ? document.getElementById('repBiaya').value : 'SEMUA',
+          status: document.getElementById('repStatus') ? document.getElementById('repStatus').value : 'SEMUA',
+          tujuan: document.getElementById('repTujuan') ? document.getElementById('repTujuan').value.trim() : ''
+        }).then(function (res) {
+          if (!res || !res.ok) { box.innerHTML = '<div class="card"><div class="card-body">' + esc((res && res.message) || 'Gagal memuat laporan.') + '</div></div>'; return; }
+          state.lastReportRows = res.rows || [];
+          var s = res.summary || {};
+          var html = '<div class="kpi-grid cols-4">' +
+            '<div class="kpi-card accent-navy"><span class="kpi-label">Total Rujukan</span><span class="kpi-val">' + (s.total || 0) + '</span></div>' +
+            '<div class="kpi-card accent-green"><span class="kpi-label">BPJS / Umum</span><span class="kpi-val">' + (s.bpjs || 0) + ' / ' + (s.umum || 0) + '</span></div>' +
+            '<div class="kpi-card accent-amber"><span class="kpi-label">Berjalan / Selesai</span><span class="kpi-val">' + (s.berjalan || 0) + ' / ' + (s.selesai || 0) + '</span></div>' +
+            '<div class="kpi-card accent-navy"><span class="kpi-label">Pakai Rumah Bahim</span><span class="kpi-val">' + (s.bahim_used || 0) + '</span></div>' +
+          '</div>' +
+          '<div class="card"><div class="card-head"><h3>Rekap Rujukan SIPERLA — BLUD Puskesmas Mayau (' + state.lastReportRows.length + ')</h3></div><div class="card-body"><div class="table-wrap"><table><thead><tr><th>No. Rujukan</th><th>Tanggal</th><th>Pasien / RM</th><th>Biaya</th><th>Tujuan / Rute</th><th>Ambulans Laut</th><th>Ambulans PSC</th><th>Rumah Bahim</th><th>Status</th></tr></thead><tbody>';
+          for (var i = 0; i < state.lastReportRows.length; i++) {
+            var r = state.lastReportRows[i];
+            html += '<tr><td><strong>' + esc(r.no_rujukan) + '</strong></td><td>' + esc(r.tanggal) + '</td><td>' + esc(r.nama_pasien) + '<br><span style="font-size:11px;color:var(--muted);">RM: ' + esc(r.no_rm) + '</span></td><td>' + esc(r.jenis_pembiayaan) + '</td><td>' + esc(r.faskes_tujuan) + '<br><span style="font-size:11px;color:var(--muted);">' + esc(r.rute) + '</span></td><td>' + esc(r.driver_laut) + '</td><td>' + esc(r.driver_psc) + '</td><td>' + esc(r.rumah_bahim) + '</td><td>' + esc(niceStatus(r.status_rujukan)) + '</td></tr>';
+          }
+          html += '</tbody></table></div></div></div>';
+          box.innerHTML = html;
+        }).catch(function (err) { box.innerHTML = '<div class="card"><div class="card-body">' + esc(err.message) + '</div></div>'; });
+      }
+
+      function exportReportCsv() {
+        var rows = state.lastReportRows || [];
+        if (rows.length === 0) { toast('Tidak ada data laporan untuk diekspor.', 'warn'); return; }
+        var headers = ['No Rujukan', 'Tanggal', 'Nama Pasien', 'No RM', 'Jenis Pembiayaan', 'Faskes Tujuan', 'Rute', 'Status', 'Driver Laut', 'Driver PSC', 'Rumah Bahim'];
+        function q(v) { return '"' + String(v || '').replace(/"/g, '""') + '"'; }
+        var csv = '\uFEFF' + headers.map(q).join(',') + '\r\n';
+        for (var i = 0; i < rows.length; i++) {
+          var r = rows[i];
+          csv += [r.no_rujukan, r.tanggal, r.nama_pasien, r.no_rm, r.jenis_pembiayaan, r.faskes_tujuan, r.rute, r.status_rujukan, r.driver_laut, r.driver_psc, r.rumah_bahim].map(q).join(',') + '\r\n';
+        }
+        var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'siperla-rekap-rujukan-' + nowWitString().substring(0, 10) + '.csv';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        toast('File Excel (CSV) berhasil diunduh.', '');
       }
 
       function hydrateLogos() {

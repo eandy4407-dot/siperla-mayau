@@ -9,7 +9,7 @@
  * - Pencocokan cache dengan { ignoreSearch: true } dan halaman fallback aman.
  */
 
-var CACHE_NAME = 'siperla-mayau-shell-v5';
+var CACHE_NAME = 'siperla-mayau-shell-v8';
 var CORE_ASSETS = [
   './index.html',
   './manifest.json'
